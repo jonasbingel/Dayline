@@ -1,11 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Source of AppIcon.icns ("A · The line", enlarged). Regenerate with: ./build.sh icon -->
+  <!-- Source of AppIcon.icns ("A · The line", filling the squircle). Regenerate with: ./build.sh icon -->
   <rect x="100" y="100" width="824" height="824" rx="185" fill="#ECECEF"/>
-  <rect x="377" y="150" width="270" height="724" rx="135" fill="#FFFFFF" stroke="#D6D6DB" stroke-width="6"/>
-  <rect x="412" y="235" width="200" height="120" rx="60" fill="#0A84FF" fill-opacity="0.35"/>
-  <rect x="412" y="375" width="200" height="155" rx="60" fill="#BF5AF2" fill-opacity="0.35"/>
-  <rect x="412" y="590" width="200" height="130" rx="60" fill="#0A84FF"/>
-  <rect x="412" y="740" width="200" height="100" rx="50" fill="#30D158"/>
-  <rect x="377" y="550" width="270" height="22" fill="#FF3B30"/>
-  <circle cx="377" cy="561" r="48" fill="#FF3B30"/>
+  <rect x="272" y="140" width="480" height="744" rx="110" fill="#FFFFFF" stroke="#D6D6DB" stroke-width="8"/>
+  <rect x="312" y="180" width="400" height="180" rx="80" fill="#BF5AF2" fill-opacity="0.35"/>
+  <rect x="312" y="390" width="400" height="240" rx="80" fill="#0A84FF"/>
+  <rect x="312" y="660" width="400" height="184" rx="80" fill="#30D158"/>
+  <rect x="272" y="457" width="480" height="26" fill="#FF3B30"/>
+  <circle cx="272" cy="470" r="58" fill="#FF3B30"/>
 </svg>

@@ -31,7 +31,7 @@ You need a Mac with Apple silicon (M1 or newer) and macOS 14 or later.
 
 4. Set it up
 
-   Click the calendar icon in the menu bar and choose Settings…:
+   Click the calendar icon in the menu bar, or right-click the line, and choose Settings…:
    - Calendar: pick which calendars appear in the line.
    - General: turn on Launch at Login, and try Liquid Glass.
    - Reminders: a coloured ring before events start or end, and a flash when they begin or finish.
@@ -43,8 +43,9 @@ You need a Mac with Apple silicon (M1 or newer) and macOS 14 or later.
 
 5. Updates
 
-   This version doesn't update itself. When you get a new copy, quit Dayline from its menu bar
-   icon and replace Dayline.app in Applications. Your settings stay; macOS may ask for calendar
-   access again.
+   This version doesn't update itself. When you get a new copy, replace Dayline.app in
+   Applications and open it; a running older Dayline quits by itself. If Finder says the app
+   is in use, quit Dayline first (right-click the line › Quit Dayline). Your settings stay;
+   macOS may ask for calendar access again.
 
 Your calendar data stays on your Mac. To remove Dayline, quit it and move it to the Trash.

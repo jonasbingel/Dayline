@@ -7,7 +7,7 @@ A tiny native macOS day line in the spirit of [daybar.io](https://www.daybar.io)
 - **Apple Calendar (EventKit):** every account set up in Calendar.app (iCloud, Google, Exchange, …). Pick the calendars shown in *Settings › Calendar*. Calendars you add later are on by default.
 - **Thin by default:** a 22 pt line with rounded pills in each calendar's colour. Drag its inner edge to change the width (the cursor turns into ↔). From 60 pt on, pills show title and time ("ETH hours 11:45–14:15"). Drag its top or bottom end to change the height.
 - **Past events fade**, a **red now-line** with a dot moves every minute, overlapping events sit side by side.
-- **Hover** a pill for a card with the full title and time. **Double-click** opens Calendar.
+- **Hover** a pill for a card with the full title and time. **Double-click** opens Calendar. **Right-click** (or control-click) the line for the same menu as the menu bar icon: Settings, Hide Line, Position and more, also when a menu bar manager hides the icon.
 - **Move it anywhere:** drag the line, also to another display. Drop it near a screen edge to dock it there, anywhere else to leave it floating. It keeps its height and vertical position either way.
 - **Appearance:** light grey background with adjustable opacity, optional **Liquid Glass** (macOS 26+, a blur material on older systems). With glass, the pills turn translucent too, following the opacity.
 - **Reminders** (*Settings › Reminders*): a ring around an event 1–15 min before it starts or ends (yellow by default; pick a preset, type a hex code or use the colour picker), and a flash of the line when an event begins or finishes. All visual, inside the line, no notifications.
@@ -27,18 +27,18 @@ Dayline runs on Macs with Apple silicon (M1 or newer) and macOS 14 or later. Eac
 Download the zip with the GitHub CLI and unpack it into `/Applications`:
 
 ```bash
-gh release download v0.3 -R jonasbingel/Dayline -p 'Dayline-*.zip' -D ~/Downloads
+gh release download v0.3.1 -R jonasbingel/Dayline -p 'Dayline-*.zip' -D ~/Downloads
 ```
 
 ```bash
-ditto -x -k ~/Downloads/Dayline-0.3.zip ~/Downloads && ditto ~/Downloads/Dayline/Dayline.app /Applications/Dayline.app
+pkill -x Dayline; ditto -x -k ~/Downloads/Dayline-0.3.1.zip ~/Downloads && ditto ~/Downloads/Dayline/Dayline.app /Applications/Dayline.app
 ```
 
-Then open Dayline from `/Applications`, allow calendar access, and turn on *Settings › General › Launch at Login*. Files that `gh` downloads aren't quarantined, so macOS opens the app without a Gatekeeper warning. If you download the zip in a browser instead, you get the same one-time "Not Opened" dialog as described for friends below.
+`pkill` first quits a running Dayline: `ditto` overwrites the app in place, and opening that same path while the old copy still runs would only bring the old copy forward. Then open Dayline from `/Applications`, allow calendar access, and turn on *Settings › General › Launch at Login*. Files that `gh` downloads aren't quarantined, so macOS opens the app without a Gatekeeper warning. If you download the zip in a browser instead, you get the same one-time "Not Opened" dialog as described for friends below.
 
 ### Sending it to a friend
 
-1. Send them `Dayline-0.3.zip`. The repository is private, so either send the file directly (AirDrop, mail, cloud drive) or add them as a collaborator.
+1. Send them `Dayline-0.3.1.zip`. The repository is private, so either send the file directly (AirDrop, mail, cloud drive) or add them as a collaborator.
 2. They double-click the zip and drag `Dayline.app` into *Applications*. Safari usually unpacks the zip by itself (setting *Open "safe" files after downloading*), so they may find `Dayline.app` in *Downloads* straight away.
 3. On first launch macOS says "“Dayline” Not Opened … Apple could not verify…", because the app isn't notarized by Apple (see ADR-22). They click *Done* (not *Move to Trash*), then go to *System Settings › Privacy & Security*, scroll to "“Dayline” was blocked…", click *Open Anyway* and confirm with their password or Touch ID. This is only needed once per downloaded version.
 
@@ -50,7 +50,7 @@ Then open Dayline from `/Applications`, allow calendar access, and turn on *Sett
 
 ### Updating
 
-Quit Dayline, replace `Dayline.app` in `/Applications` with the new one and open it. Settings are kept. Because each build has a new ad-hoc signature, macOS may ask for calendar access again.
+Drag the new `Dayline.app` into `/Applications`, replace the old one, and open it. A running older Dayline quits by itself when the new one starts (ADR-25), so you never end up with two lines. If Finder says the app is in use, quit Dayline first (menu bar icon or right-click the line › *Quit Dayline*). In Terminal, use the two commands above; they quit Dayline first. Settings are kept. Because each build has a new ad-hoc signature, macOS may ask for calendar access again.
 
 ### Homebrew
 
@@ -63,7 +63,7 @@ Not offered for now. A cask would need its own tap with a custom download strate
 3. Create the release:
 
 ```bash
-gh release create v0.3 build/Dayline-0.3.zip --title "Dayline 0.3"
+gh release create v0.3.1 build/Dayline-0.3.1.zip --title "Dayline 0.3.1"
 ```
 
 ## Build and run
@@ -130,10 +130,11 @@ An assert-based self-test of the pure logic in `Sources/DayModel.swift`: column 
 | `Sources/BarView.swift` | Draws the line (background, pills, text, warning rings, now-line), mouse handling (hover, move, resize), flash |
 | `Sources/BarController.swift` | The floating panel: displays, docking, drag and snap, resize, glass background; `HoverPanel` |
 | `Sources/CalendarService.swift` | EventKit: access, calendar list, filtered events |
-| `Sources/StatusController.swift` | Menu bar item and text; `ClosureMenuItem` |
+| `Sources/StatusController.swift` | Menu bar item and text; `ClosureMenuItem`. The line's right-click menu is built by the same `AppDelegate.buildMenu` |
 | `Sources/Settings.swift` | All preferences in UserDefaults, launch at login via `SMAppService` |
 | `Sources/SettingsView.swift` | The settings window (`SettingsWindow`) and its General, Calendar and Reminders tabs (SwiftUI forms) |
 | `Sources/HotKey.swift` | Global ⌃⌥⌘B via Carbon |
+| `Sources/SingleInstance.swift` | A new launch quits older running copies |
 | `Sources/DemoData.swift` | Sample events for `--demo` and `--snapshot` |
 | `Resources/AppIcon.svg`, `AppIcon.icns` | App icon: SVG source and the generated icon file |
 | `Tools/MakeIcon.swift` | Renders the SVG into all icon sizes (`./build.sh icon`) |
@@ -278,6 +279,11 @@ Each decision has a number, a date, the context, the decision and its consequenc
 - **Context:** The universal release also contained Intel code. Checking that code under Rosetta (`arch -x86_64`) made macOS 27 show "App Update Required … a component that will not open in macOS 28", because Rosetta goes away for general apps in macOS 28. Normal launches ran natively and never used Rosetta, but the Intel code was dead weight on the user's Macs. macOS 27 no longer supports Intel Macs anyway.
 - **Decision:** All builds target `arm64-apple-macos14.0` only. There is no `lipo` and no x86_64 slice.
 - **Consequences:** Dayline can't end up running under Rosetta, and the binary is about half the size. Intel Macs, even on macOS 14–26, can't run it. Don't test with `arch -x86_64` either.
+
+### ADR-25 · One running copy: the newest launch wins (2026-11-15)
+- **Context:** The 0.3 zip was downloaded twice and both copies were opened, so two Dayline processes ran with the same bundle id. That meant two lines on screen, two menu bar items with the long event text, and a hotkey only one of them could hold. On the notched MacBook display the doubled items no longer fit; the menu bar manager Thaw marked both as stranded and Dayline disappeared from the menu bar. One freshly started copy fixed it.
+- **Decision:** On launch, `SingleInstance.quitOthers()` asks every *older* running copy with Dayline's bundle id to quit (earlier launch date, or the lower pid when the dates are equal), waits up to 2 s, force-quits what is left and waits up to 1 s more. Only then are the menu bar item (a lazy property of the app delegate) and the line created and ⌃⌥⌘B registered. The newest launch wins, not the oldest, so opening an update replaces the running old version instead of being swallowed by it. Copies only quit older ones, so two copies opened at the same moment (both selected in Finder, or two login items) don't quit each other and exactly one, the newer, stays. Demo runs (`--demo`) skip this, because they share the bundle id and must not quit the real app.
+- **Consequences:** Opening a new copy quits the old one, also when Finder replaced the bundle in `/Applications`. Overwriting the bundle in place (`ditto`) and opening the same path doesn't start a new process: LaunchServices only brings the running old copy forward. So the Terminal update commands quit Dayline first. The status item keeps AppKit's default autosave name on purpose: renaming it would give menu bar managers a new identifier and move Dayline into their "new items" section.
 
 ## Good to know
 

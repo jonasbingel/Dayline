@@ -21,7 +21,7 @@ import SwiftUI
     private let settings: Settings
     private let calendar = CalendarService()
     private lazy var bar = BarController(settings: settings)
-    private let status = StatusController()
+    private lazy var status = StatusController() // lazy: created after SingleInstance.quitOthers()
     private var settingsWindow: NSWindow?
     private var hotKey: HotKey?
     private var timer: Timer?
@@ -42,8 +42,14 @@ import SwiftUI
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if !demo { SingleInstance.quitOthers() } // demo runs share the bundle id and must not quit the real app
         settings.onChange = { [weak self] in self?.settingsChanged() }
         status.buildMenu = { [weak self] menu in self?.buildMenu(menu) }
+        bar.view.contextMenu = { [weak self] in
+            let menu = NSMenu()
+            self?.buildMenu(menu)
+            return menu
+        }
         calendar.onChange = { [weak self] in self?.reload() }
 
         let center = NotificationCenter.default

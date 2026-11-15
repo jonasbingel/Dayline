@@ -76,7 +76,7 @@ struct GeneralSettingsView: View {
                 if settings.endMinute <= settings.startMinute {
                     Text("End time must be after start time.").caption(.red)
                 }
-                Text("Drag the line to move it, also to another display, and drop it near a screen edge to dock it. Drag its inner edge to change the width (wide enough, events show their title and time) and its top or bottom end to change the height. Events outside the day range widen the line automatically. Double-click opens Calendar.")
+                Text("Drag the line to move it, also to another display, and drop it near a screen edge to dock it. Drag its inner edge to change the width (wide enough, events show their title and time) and its top or bottom end to change the height. Events outside the day range widen the line automatically. Double-click opens Calendar, right-click shows the Dayline menu.")
                     .caption(.secondary)
             }
             Section("Appearance") {

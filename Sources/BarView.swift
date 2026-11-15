@@ -24,6 +24,8 @@ import AppKit
     var onResizeEnded: (() -> Void)?
     /// The hovered event and its pill in screen coordinates, or nil when the mouse leaves all events.
     var onHover: ((BarEvent?, NSRect) -> Void)?
+    /// The app menu (same as the menu bar item's) for a right-click or control-click on the line.
+    var contextMenu: (() -> NSMenu)?
 
     private enum Mouse { case idle, pressed(NSPoint), moving, resizing }
 
@@ -295,6 +297,12 @@ import AppKit
     override func mouseExited(with event: NSEvent) {
         if case .idle = mouse { NSCursor.arrow.set() }
         clearHover()
+    }
+
+    /// AppKit asks this on right-click and control-click and shows the menu itself.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        clearHover()
+        return contextMenu?()
     }
 
     override func mouseDown(with event: NSEvent) {
