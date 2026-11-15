@@ -3,7 +3,8 @@
 #   ./build.sh           build build/Dayline.app
 #   ./build.sh test      run the self-tests
 #   ./build.sh install   build and copy to ~/Applications
-#   ./build.sh release   build a universal (Apple Silicon + Intel) app and zip it to build/Dayline-<version>.zip
+#   ./build.sh release   build a universal (Apple Silicon + Intel) app and zip it with the install guide
+#                        to build/Dayline-<version>.zip (one folder "Dayline": Dayline.app + "How to open Dayline.txt")
 #   ./build.sh icon      regenerate Resources/AppIcon.icns from Resources/AppIcon.svg
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -52,9 +53,14 @@ echo "Built $APP"
 if [[ "${1:-}" == "release" ]]; then
   VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Resources/Info.plist)
   ZIP="build/Dayline-$VERSION.zip"
-  rm -f "$ZIP"
+  DIR="build/release/Dayline" # unpacks to a plain "Dayline" folder; the version is in the zip name
+  rm -rf "$ZIP" build/release
+  mkdir -p "$DIR"
+  ditto "$APP" "$DIR/Dayline.app"
+  sed "s/{{VERSION}}/$VERSION/" Resources/INSTALL.txt > "$DIR/How to open Dayline.txt"
   # ditto keeps the bundle and its signature intact; no resource forks or xattrs, so no stray ._ files
-  ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
+  ditto -c -k --norsrc --noextattr --keepParent "$DIR" "$ZIP"
+  rm -rf build/release
   echo "Packed $ZIP"
 fi
 

@@ -1,0 +1,50 @@
+Dayline {{VERSION}}, your day as a thin line at the edge of the screen
+
+You need macOS 14 or later, on Apple silicon or Intel.
+
+
+1. Install it
+
+   Drag Dayline.app into your Applications folder. If an older version is there, replace it.
+
+
+2. Open it the first time
+
+   Dayline isn't notarized by Apple, so macOS blocks it the first time:
+
+   - Double-click Dayline. macOS says "Dayline" Not Opened. Click Done, not Move to Trash.
+   - Open System Settings → Privacy & Security, scroll down to "Dayline was blocked…",
+     click Open Anyway and confirm with your password or Touch ID.
+
+   After that it opens normally.
+
+   If you'd rather use Terminal, run this once instead, then open Dayline:
+
+       xattr -dr com.apple.quarantine /Applications/Dayline.app
+
+
+3. Allow calendar access
+
+   Dayline asks for access to your calendars. Click Allow. It shows the calendars you have in
+   the Calendar app: iCloud, Google, Exchange and so on.
+
+
+4. Set it up
+
+   Click the calendar icon in the menu bar and choose Settings…:
+   - Calendar: pick which calendars appear in the line.
+   - General: turn on Launch at Login, and try Liquid Glass.
+   - Reminders: a yellow ring before events start or end, and a flash when they begin or finish.
+
+   Drag the line to move it, also to another display, and drop it near a screen edge to dock it.
+   Drag its inner edge to make it wider (from about 60 pt events show their titles) and its top
+   or bottom end to change the height. ⌃⌥⌘B shows or hides it.
+
+
+5. Updates
+
+   This version doesn't update itself. When you get a new copy, quit Dayline from its menu bar
+   icon and replace Dayline.app in Applications. Your settings stay; macOS may ask for calendar
+   access again.
+
+Your calendar data stays on your Mac. To remove Dayline, quit it and move it to the Trash.

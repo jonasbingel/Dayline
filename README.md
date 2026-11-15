@@ -20,7 +20,7 @@ Ignored events: all-day events, events of 24 hours or more (Calendar.app shows t
 
 ## Install
 
-Dayline runs on macOS 14 or later, on Apple Silicon and Intel Macs. Each release ships `Dayline-<version>.zip` with the ready-to-use app.
+Dayline runs on macOS 14 or later, on Apple Silicon and Intel Macs. Each release ships `Dayline-<version>.zip`. It unpacks to a folder `Dayline` with the ready-to-use `Dayline.app` and `How to open Dayline.txt`, a short install guide for people who don't read this README.
 
 ### On your own Mac (also after reinstalling macOS)
 
@@ -31,7 +31,7 @@ gh release download v0.2 -R jonasbingel/Dayline -p 'Dayline-*.zip' -D ~/Download
 ```
 
 ```bash
-ditto -x -k ~/Downloads/Dayline-0.2.zip /Applications
+ditto -x -k ~/Downloads/Dayline-0.2.zip ~/Downloads && ditto ~/Downloads/Dayline/Dayline.app /Applications/Dayline.app
 ```
 
 Then open Dayline from `/Applications`, allow calendar access, and turn on *Settings › General › Launch at Login*. Files that `gh` downloads aren't quarantined, so macOS opens the app without a Gatekeeper warning. If you download the zip in a browser instead, you get the same one-time "Not Opened" dialog as described for friends below.
@@ -59,7 +59,7 @@ Not offered for now. A cask would need its own tap with a custom download strate
 ### Making a release
 
 1. Raise `CFBundleShortVersionString` in `Resources/Info.plist`.
-2. Run `./build.sh release`. This builds a universal app and packs it as `build/Dayline-<version>.zip`.
+2. Run `./build.sh release`. This builds a universal app and packs it with the install guide (`Resources/INSTALL.txt`, with the version filled in) as `build/Dayline-<version>.zip`.
 3. Create the release:
 
 ```bash
@@ -266,6 +266,7 @@ Each decision has a number, a date, the context, the decision and its consequenc
 - **Context:** The app has to be reinstallable after a fresh macOS install and shareable with friends. There's no paid Apple Developer ID, so no Developer ID signing or notarization. The repository is private.
 - **Decision:** `./build.sh release` builds arm64 and x86_64 binaries, merges them with `lipo`, signs the app ad hoc and packs it with `ditto`, which keeps the signature intact. The zip is attached to a GitHub release. Homebrew isn't offered. A private repository needs a custom download strategy with a token, and since 2026 Homebrew no longer lets casks bypass Gatekeeper for apps that aren't notarized.
 - **Consequences:** A download through a browser or AirDrop is quarantined, so the first launch needs *Open Anyway* or `xattr`. Downloads through `gh release download` aren't quarantined. Revisit with a Developer ID (notarization) or a public repository (Homebrew tap).
+- *Addendum:* the zip holds a folder `Dayline` with `Dayline.app` and `How to open Dayline.txt`, following the layout of a friend's app that is shared the same way. The text walks friends through the Gatekeeper steps without the README.
 
 ### ADR-23 · App icon from an SVG source, generated .icns committed (2026-11-15)
 - **Context:** The app needs an icon in Finder, the Dock and Applications. Icon Composer and `actool` (Liquid Glass `.icon` files) need Xcode, and only the Command Line Tools are installed. The user chose proposal "A · The line" out of three.
