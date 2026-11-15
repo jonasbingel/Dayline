@@ -45,6 +45,7 @@ rm -f "${BINS[@]}"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 mkdir -p "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+xattr -cr "$APP" # extended attributes (e.g. com.apple.provenance) would end up as ._ files in the zip
 codesign --force --sign - "$APP" >/dev/null
 echo "Built $APP"
 
@@ -52,7 +53,8 @@ if [[ "${1:-}" == "release" ]]; then
   VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Resources/Info.plist)
   ZIP="build/Dayline-$VERSION.zip"
   rm -f "$ZIP"
-  ditto -c -k --keepParent "$APP" "$ZIP" # ditto keeps the code signature intact, unlike plain zip
+  # ditto keeps the bundle and its signature intact; no resource forks or xattrs, so no stray ._ files
+  ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
   echo "Packed $ZIP"
 fi
 
