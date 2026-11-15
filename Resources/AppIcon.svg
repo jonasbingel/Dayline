@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Source of AppIcon.icns ("A · The line"). Regenerate with: ./build.sh icon -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#ECECEF"/>
+  <rect x="447" y="180" width="130" height="664" rx="65" fill="#FFFFFF" stroke="#D6D6DB" stroke-width="4"/>
+  <rect x="467" y="230" width="90" height="90" rx="45" fill="#0A84FF" fill-opacity="0.35"/>
+  <rect x="467" y="345" width="90" height="150" rx="45" fill="#BF5AF2" fill-opacity="0.35"/>
+  <rect x="467" y="560" width="90" height="120" rx="45" fill="#0A84FF"/>
+  <rect x="467" y="705" width="90" height="90" rx="45" fill="#30D158"/>
+  <rect x="447" y="521" width="130" height="14" fill="#FF3B30"/>
+  <circle cx="447" cy="528" r="30" fill="#FF3B30"/>
+</svg>

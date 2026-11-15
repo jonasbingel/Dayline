@@ -4,6 +4,7 @@
 #   ./build.sh test      run the self-tests
 #   ./build.sh install   build and copy to ~/Applications
 #   ./build.sh release   build a universal (Apple Silicon + Intel) app and zip it to build/Dayline-<version>.zip
+#   ./build.sh icon      regenerate Resources/AppIcon.icns from Resources/AppIcon.svg
 set -euo pipefail
 cd "$(dirname "$0")"
 # Keep compiler caches inside the project so nothing is written elsewhere, and drop them afterwards (~250 MB).
@@ -14,6 +15,17 @@ if [[ "${1:-}" == "test" ]]; then
   mkdir -p build
   swiftc $CACHE -swift-version 5 -parse-as-library Sources/DayModel.swift Tests/SelfTest.swift -o build/selftest
   build/selftest
+  exit
+fi
+
+if [[ "${1:-}" == "icon" ]]; then
+  mkdir -p build
+  swiftc $CACHE -swift-version 5 -parse-as-library Tools/MakeIcon.swift -o build/makeicon
+  rm -rf build/AppIcon.iconset
+  build/makeicon Resources/AppIcon.svg build/AppIcon.iconset
+  iconutil -c icns build/AppIcon.iconset -o Resources/AppIcon.icns
+  rm -rf build/AppIcon.iconset build/makeicon
+  echo "Wrote Resources/AppIcon.icns"
   exit
 fi
 
@@ -31,6 +43,8 @@ done
 lipo -create "${BINS[@]}" -output "$APP/Contents/MacOS/Dayline"
 rm -f "${BINS[@]}"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+mkdir -p "$APP/Contents/Resources"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 codesign --force --sign - "$APP" >/dev/null
 echo "Built $APP"
 

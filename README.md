@@ -27,18 +27,18 @@ Dayline runs on macOS 14 or later, on Apple Silicon and Intel Macs. Each release
 Download the zip with the GitHub CLI and unpack it into `/Applications`:
 
 ```bash
-gh release download v0.1 -R jonasbingel/Dayline -p 'Dayline-*.zip' -D ~/Downloads
+gh release download v0.2 -R jonasbingel/Dayline -p 'Dayline-*.zip' -D ~/Downloads
 ```
 
 ```bash
-ditto -x -k ~/Downloads/Dayline-0.1.zip /Applications
+ditto -x -k ~/Downloads/Dayline-0.2.zip /Applications
 ```
 
 Then open Dayline from `/Applications`, allow calendar access, and turn on *Settings › General › Launch at Login*. Files that `gh` downloads aren't quarantined, so macOS opens the app without a Gatekeeper warning.
 
 ### Sending it to a friend
 
-1. Send them `Dayline-0.1.zip`. The repository is private, so either send the file directly (AirDrop, mail, cloud drive) or add them as a collaborator.
+1. Send them `Dayline-0.2.zip`. The repository is private, so either send the file directly (AirDrop, mail, cloud drive) or add them as a collaborator.
 2. They double-click the zip and drag `Dayline.app` into *Applications*.
 3. On first launch macOS says it can't verify the app, because it isn't notarized by Apple (see ADR-22). They click *Done*, then go to *System Settings › Privacy & Security*, scroll to "Dayline was blocked…", click *Open Anyway* and confirm. This is only needed once.
 
@@ -63,7 +63,7 @@ Not offered for now. A cask would need its own tap with a custom download strate
 3. Create the release:
 
 ```bash
-gh release create v0.1 build/Dayline-0.1.zip --title "Dayline 0.1"
+gh release create v0.2 build/Dayline-0.2.zip --title "Dayline 0.2"
 ```
 
 ## Build and run
@@ -135,6 +135,8 @@ An assert-based self-test of the pure logic in `Sources/DayModel.swift`: column 
 | `Sources/SettingsView.swift` | The settings window (`SettingsWindow`) and its General, Calendar and Reminders tabs (SwiftUI forms) |
 | `Sources/HotKey.swift` | Global ⌃⌥⌘B via Carbon |
 | `Sources/DemoData.swift` | Sample events for `--demo` and `--snapshot` |
+| `Resources/AppIcon.svg`, `AppIcon.icns` | App icon: SVG source and the generated icon file |
+| `Tools/MakeIcon.swift` | Renders the SVG into all icon sizes (`./build.sh icon`) |
 | `Tests/SelfTest.swift` | Self-test for `DayModel` |
 
 ### Data flow
@@ -265,9 +267,15 @@ Each decision has a number, a date, the context, the decision and its consequenc
 - **Decision:** `./build.sh release` builds arm64 and x86_64 binaries, merges them with `lipo`, signs the app ad hoc and packs it with `ditto`, which keeps the signature intact. The zip is attached to a GitHub release. Homebrew isn't offered. A private repository needs a custom download strategy with a token, and since 2026 Homebrew no longer lets casks bypass Gatekeeper for apps that aren't notarized.
 - **Consequences:** A download through a browser or AirDrop is quarantined, so the first launch needs *Open Anyway* or `xattr`. Downloads through `gh release download` aren't quarantined. Revisit with a Developer ID (notarization) or a public repository (Homebrew tap).
 
+### ADR-23 · App icon from an SVG source, generated .icns committed (2026-11-15)
+- **Context:** The app needs an icon in Finder, the Dock and Applications. Icon Composer and `actool` (Liquid Glass `.icon` files) need Xcode, and only the Command Line Tools are installed. The user chose proposal "A · The line" out of three.
+- **Decision:** `Resources/AppIcon.svg` is the source. It is a flat 1024 × 1024 artwork in Apple's icon grid: an 824 pt squircle with corner radius 185, showing the line with pills and the now-line. `./build.sh icon` renders it through `NSImage` into all ten iconset sizes with `Tools/MakeIcon.swift`, and `iconutil` packs them into `Resources/AppIcon.icns`. The `.icns` is committed, so a normal build doesn't need to render it. `build.sh` copies it into the bundle, and `CFBundleIconFile` points to it.
+- **Consequences:** Because it fills the standard squircle, macOS 26+ shows it like a native icon, adding its own glass edge, instead of putting it in a grey frame. Changing the icon means editing the SVG and regenerating the `.icns`.
+
 ## Good to know
 
 - **Ad-hoc signing:** After a rebuild, macOS may ask for calendar access again, or you re-allow it in System Settings › Privacy & Security › Calendars.
+- **App icon:** edit `Resources/AppIcon.svg`, then run `./build.sh icon` and commit the regenerated `Resources/AppIcon.icns`.
 - **Left out** for now: rescheduling events by dragging, Apple Reminders, meeting links, a configurable hotkey, dark-mode styling of the line.
 
 ## Uninstall
