@@ -174,10 +174,37 @@ struct RemindersSettingsView: View {
     var body: some View {
         Form {
             Section("Event Warnings") {
-                warning("Warn before events start", "Yellow indicator appears before events start",
+                warning("Warn before events start", "A ring appears around events before they start",
                         isOn: $settings.warnStart, minutes: $settings.warnStartMinutes)
-                warning("Warn before events end", "Yellow indicator appears before events end",
+                warning("Warn before events end", "A ring appears around events before they end",
                         isOn: $settings.warnEnd, minutes: $settings.warnEndMinutes)
+                LabeledContent("Ring color") {
+                    HStack(spacing: 6) {
+                        ForEach(Settings.warnPresets, id: \.hex) { preset in
+                            Button { settings.warnColor = preset.hex } label: {
+                                Circle().fill(Color(nsColor: Settings.color(hex: preset.hex)))
+                                    .frame(width: 16, height: 16)
+                                    .padding(3)
+                                    .overlay(Circle().stroke(Color.primary, lineWidth: settings.warnColor == preset.hex ? 2 : 0))
+                            }
+                            .buttonStyle(.plain)
+                            .help(preset.name)
+                            .accessibilityLabel(preset.name)
+                            .accessibilityAddTraits(settings.warnColor == preset.hex ? .isSelected : [])
+                        }
+                    }
+                }
+                LabeledContent("Custom color") {
+                    HStack {
+                        TextField("Hex", value: $settings.warnColor, formatter: HexFormatter(), prompt: Text("#RRGGBB"))
+                            .labelsHidden()
+                            .frame(width: 80)
+                        ColorPicker("Custom color", selection: pickerColor, supportsOpacity: false)
+                            .labelsHidden()
+                    }
+                }
+                Text("Pick a color, type a hex code like #FF9500 and press Return, or choose any color in the picker.")
+                    .caption(.secondary)
             }
             Section("Visual Effects") {
                 Toggle(isOn: $settings.flashStart) {
@@ -193,6 +220,24 @@ struct RemindersSettingsView: View {
         .settingsPage()
     }
 
+    /// Hands the picker back the exact colour it set, not its rounded hex, or the panel would jump while dragging.
+    private var pickerColor: Binding<Color> {
+        func hex(_ color: NSColor) -> String? {
+            color.usingColorSpace(.sRGB).map { DayModel.hex(red: $0.redComponent, green: $0.greenComponent, blue: $0.blueComponent) }
+        }
+        return Binding(
+            get: {
+                if let picked = settings.pickedColor, hex(picked) == settings.warnColor { return Color(nsColor: picked) }
+                return Color(nsColor: Settings.color(hex: settings.warnColor))
+            },
+            set: { color in
+                let picked = NSColor(color)
+                guard let h = hex(picked) else { return }
+                settings.pickedColor = picked
+                if h != settings.warnColor { settings.warnColor = h }
+            })
+    }
+
     private func warning(_ title: String, _ hint: String, isOn: Binding<Bool>, minutes: Binding<Int>) -> some View {
         HStack {
             Toggle(isOn: isOn) {
@@ -206,6 +251,18 @@ struct RemindersSettingsView: View {
             .fixedSize()
             .disabled(!isOn.wrappedValue)
         }
+    }
+}
+
+/// Commits only a valid hex colour, normalized to "#RRGGBB", so half-typed text never reaches the line.
+private final class HexFormatter: Formatter {
+    override func string(for obj: Any?) -> String? { obj as? String }
+
+    override func getObjectValue(_ obj: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for string: String,
+                                 errorDescription error: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
+        guard let c = DayModel.rgb(hex: string) else { return false }
+        obj?.pointee = DayModel.hex(red: c.red, green: c.green, blue: c.blue) as NSString
+        return true
     }
 }
 

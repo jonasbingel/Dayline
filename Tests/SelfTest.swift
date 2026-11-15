@@ -132,6 +132,18 @@ import Foundation
         let fr6 = DayModel.frame(edge: .free, size: size, origin: CGPoint(x: 990, y: 790), in: vf)
         check(fr6.maxX == 1000 && fr6.maxY == 800, "pulled back onto the display: \(fr6)")
 
+        // hex colours for the warning ring
+        let c1 = DayModel.rgb(hex: "#FF8000")
+        check(c1?.red == 1 && c1?.green == Double(0x80) / 255 && c1?.blue == 0, "parses #RRGGBB: \(String(describing: c1))")
+        check(DayModel.rgb(hex: " 0a84ff ") != nil, "accepts lowercase, no #, whitespace")
+        for bad in ["", "#", "#FFF", "#GGGGGG", "#FF80001", "FF 800"] {
+            check(DayModel.rgb(hex: bad) == nil, "rejects \"\(bad)\"")
+        }
+        check(DayModel.hex(red: 1, green: Double(0x80) / 255, blue: 0) == "#FF8000", "formats #RRGGBB")
+        check(DayModel.hex(red: 1.2, green: -0.1, blue: 0.5) == "#FF0080", "clamps and rounds")
+        let c2 = DayModel.rgb(hex: "0a84ff")!
+        check(DayModel.hex(red: c2.red, green: c2.green, blue: c2.blue) == "#0A84FF", "round trip normalizes")
+
         print(failures == 0 ? "All self-tests passed." : "\(failures) self-test(s) failed.")
         exit(failures == 0 ? 0 : 1)
     }

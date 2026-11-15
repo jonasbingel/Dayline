@@ -29,6 +29,11 @@ import ServiceManagement
     @Published var warnEndMinutes: Int { didSet { save(warnEndMinutes, "warnEndMinutes") } }
     @Published var flashStart: Bool { didSet { save(flashStart, "flashStart") } }
     @Published var flashEnd: Bool { didSet { save(flashEnd, "flashEnd") } }
+    /// "#RRGGBB" of the ring around events in their warning window.
+    @Published var warnColor: String { didSet { save(warnColor, "warnColor") } }
+    /// The exact colour last set in the colour picker, so the panel keeps what "#RRGGBB" can't hold
+    /// (hue at zero brightness, Display P3). Not persisted.
+    var pickedColor: NSColor?
 
     /// Display the line lives on (CGDisplay UUID). Nil or unplugged means the main screen.
     var screenID: String? {
@@ -62,6 +67,15 @@ import ServiceManagement
     /// From this width on, events show their title and time; below it they are plain pills.
     static let textWidth: Double = 60
     static let warnChoices = [1, 2, 5, 10, 15]
+    static let warnPresets: [(name: String, hex: String)] = [
+        ("Yellow", "#FFCC00"), ("Orange", "#FF9500"), ("Red", "#FF3B30"), ("Pink", "#FF2D55"),
+        ("Purple", "#AF52DE"), ("Blue", "#007AFF"), ("Teal", "#30B0C7"), ("Green", "#34C759"), ("Graphite", "#8E8E93"),
+    ]
+
+    static func color(hex: String) -> NSColor {
+        let c = DayModel.rgb(hex: hex) ?? (1, 0.8, 0)
+        return NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: 1)
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -69,7 +83,7 @@ import ServiceManagement
             "barVisible": true, "edge": Edge.right.rawValue, "barWidth": 22.0, "lineHeight": 640.0,
             "startMinute": 7 * 60, "endMinute": 22 * 60, "glass": false, "opacity": 0.85, "showStatusText": true,
             "warnStart": true, "warnStartMinutes": 5, "warnEnd": true, "warnEndMinutes": 5,
-            "flashStart": true, "flashEnd": true,
+            "flashStart": true, "flashEnd": true, "warnColor": "#FFCC00",
         ])
         func clamp<T: Comparable>(_ v: T, _ r: ClosedRange<T>) -> T { min(max(v, r.lowerBound), r.upperBound) }
         barVisible = defaults.bool(forKey: "barVisible")
@@ -88,6 +102,8 @@ import ServiceManagement
         warnEndMinutes = clamp(defaults.integer(forKey: "warnEndMinutes"), 1...60)
         flashStart = defaults.bool(forKey: "flashStart")
         flashEnd = defaults.bool(forKey: "flashEnd")
+        warnColor = DayModel.rgb(hex: defaults.string(forKey: "warnColor") ?? "")
+            .map { DayModel.hex(red: $0.red, green: $0.green, blue: $0.blue) } ?? "#FFCC00"
     }
 
     private func save(_ value: Any, _ key: String) {

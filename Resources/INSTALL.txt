@@ -34,7 +34,7 @@ You need a Mac with Apple silicon (M1 or newer) and macOS 14 or later.
    Click the calendar icon in the menu bar and choose Settings…:
    - Calendar: pick which calendars appear in the line.
    - General: turn on Launch at Login, and try Liquid Glass.
-   - Reminders: a yellow ring before events start or end, and a flash when they begin or finish.
+   - Reminders: a coloured ring before events start or end, and a flash when they begin or finish.
 
    Drag the line to move it, also to another display, and drop it near a screen edge to dock it.
    Drag its inner edge to make it wider (from about 60 pt events show their titles) and its top

@@ -10,7 +10,7 @@ A tiny native macOS day line in the spirit of [daybar.io](https://www.daybar.io)
 - **Hover** a pill for a card with the full title and time. **Double-click** opens Calendar.
 - **Move it anywhere:** drag the line, also to another display. Drop it near a screen edge to dock it there, anywhere else to leave it floating. It keeps its height and vertical position either way.
 - **Appearance:** light grey background with adjustable opacity, optional **Liquid Glass** (macOS 26+, a blur material on older systems). With glass, the pills turn translucent too, following the opacity.
-- **Reminders** (*Settings › Reminders*): a yellow ring around an event 1–15 min before it starts or ends, and a flash of the line when an event begins or finishes. All visual, inside the line, no notifications.
+- **Reminders** (*Settings › Reminders*): a ring around an event 1–15 min before it starts or ends (yellow by default; pick a preset, type a hex code or use the colour picker), and a flash of the line when an event begins or finishes. All visual, inside the line, no notifications.
 - **Hide Line** from the menu bar for 10 minutes, 1 hour, until the end of the current event, until the end of the day, or indefinitely (also **⌃⌥⌘B**).
 - **Menu bar text (optional):** `Standup · 23 min left` during an event, otherwise `Lunch in 1 h 5 min`.
 - **Day range** with editable start and end times (default 07:00–22:00). Events outside it, and the current time, widen the range so nothing is cut off.
@@ -27,18 +27,18 @@ Dayline runs on Macs with Apple silicon (M1 or newer) and macOS 14 or later. Eac
 Download the zip with the GitHub CLI and unpack it into `/Applications`:
 
 ```bash
-gh release download v0.2.1 -R jonasbingel/Dayline -p 'Dayline-*.zip' -D ~/Downloads
+gh release download v0.3 -R jonasbingel/Dayline -p 'Dayline-*.zip' -D ~/Downloads
 ```
 
 ```bash
-ditto -x -k ~/Downloads/Dayline-0.2.1.zip ~/Downloads && ditto ~/Downloads/Dayline/Dayline.app /Applications/Dayline.app
+ditto -x -k ~/Downloads/Dayline-0.3.zip ~/Downloads && ditto ~/Downloads/Dayline/Dayline.app /Applications/Dayline.app
 ```
 
 Then open Dayline from `/Applications`, allow calendar access, and turn on *Settings › General › Launch at Login*. Files that `gh` downloads aren't quarantined, so macOS opens the app without a Gatekeeper warning. If you download the zip in a browser instead, you get the same one-time "Not Opened" dialog as described for friends below.
 
 ### Sending it to a friend
 
-1. Send them `Dayline-0.2.1.zip`. The repository is private, so either send the file directly (AirDrop, mail, cloud drive) or add them as a collaborator.
+1. Send them `Dayline-0.3.zip`. The repository is private, so either send the file directly (AirDrop, mail, cloud drive) or add them as a collaborator.
 2. They double-click the zip and drag `Dayline.app` into *Applications*. Safari usually unpacks the zip by itself (setting *Open "safe" files after downloading*), so they may find `Dayline.app` in *Downloads* straight away.
 3. On first launch macOS says "“Dayline” Not Opened … Apple could not verify…", because the app isn't notarized by Apple (see ADR-22). They click *Done* (not *Move to Trash*), then go to *System Settings › Privacy & Security*, scroll to "“Dayline” was blocked…", click *Open Anyway* and confirm with their password or Touch ID. This is only needed once per downloaded version.
 
@@ -63,7 +63,7 @@ Not offered for now. A cask would need its own tap with a custom download strate
 3. Create the release:
 
 ```bash
-gh release create v0.2.1 build/Dayline-0.2.1.zip --title "Dayline 0.2.1"
+gh release create v0.3 build/Dayline-0.3.zip --title "Dayline 0.3"
 ```
 
 ## Build and run

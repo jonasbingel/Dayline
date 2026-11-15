@@ -2,29 +2,29 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleDisplayName</key>
+	<string>Dayline</string>
 	<key>CFBundleExecutable</key>
 	<string>Dayline</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>local.dayline</string>
 	<key>CFBundleName</key>
 	<string>Dayline</string>
-	<key>CFBundleDisplayName</key>
-	<string>Dayline</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.2.1</string>
+	<string>0.3</string>
 	<key>CFBundleVersion</key>
-	<string>3</string>
-	<key>CFBundleIconFile</key>
-	<string>AppIcon</string>
+	<string>4</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
-	<key>NSHighResolutionCapable</key>
-	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Dayline shows today’s events in a line at the edge of your screen and, optionally, in the menu bar. Your data never leaves your Mac.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
 </dict>
 </plist>

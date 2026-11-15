@@ -149,6 +149,18 @@ enum DayModel {
         return m == 0 ? "\(h) h" : "\(h) h \(m) min"
     }
 
+    /// "#RRGGBB" (the # and case optional) as components 0...1, or nil if it isn't exactly six hex digits.
+    static func rgb(hex: String) -> (red: Double, green: Double, blue: Double)? {
+        var s = Substring(hex.trimmingCharacters(in: .whitespaces))
+        if s.hasPrefix("#") { s = s.dropFirst() }
+        guard s.count == 6, s.allSatisfy(\.isHexDigit), let v = UInt32(s, radix: 16) else { return nil }
+        return (Double(v >> 16 & 0xFF) / 255, Double(v >> 8 & 0xFF) / 255, Double(v & 0xFF) / 255)
+    }
+
+    static func hex(red: Double, green: Double, blue: Double) -> String {
+        "#" + [red, green, blue].map { String(format: "%02X", Int((min(max($0, 0), 1) * 255).rounded())) }.joined()
+    }
+
     static func truncate(_ s: String, _ max: Int) -> String {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty { return "Untitled" }

@@ -14,6 +14,7 @@ import AppKit
     var opacity: CGFloat = 0.85 { didSet { needsDisplay = true } }
     /// With Liquid Glass the pills turn translucent too, following `opacity`.
     var glass = false { didSet { needsDisplay = true } }
+    var warnColor = NSColor.systemYellow { didSet { needsDisplay = true } }
 
     var onDragBegan: (() -> Void)?
     var onDragMoved: (() -> Void)?
@@ -150,10 +151,10 @@ import AppKit
         base.withAlphaComponent(past ? alpha / 3 : alpha).setFill()
         path.fill()
         if warned.contains(p.event.id) {
-            // Outside the pill, so it also shows on yellow calendars.
+            // Outside the pill, so it also shows on calendars of the same colour.
             let ring = NSBezierPath(roundedRect: r.insetBy(dx: -1.5, dy: -1.5), xRadius: radius + 1.5, yRadius: radius + 1.5)
             ring.lineWidth = 2
-            NSColor.systemYellow.setStroke()
+            warnColor.setStroke()
             ring.stroke()
         }
         guard showsText else { return }
