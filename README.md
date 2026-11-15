@@ -34,13 +34,13 @@ gh release download v0.2 -R jonasbingel/Dayline -p 'Dayline-*.zip' -D ~/Download
 ditto -x -k ~/Downloads/Dayline-0.2.zip /Applications
 ```
 
-Then open Dayline from `/Applications`, allow calendar access, and turn on *Settings › General › Launch at Login*. Files that `gh` downloads aren't quarantined, so macOS opens the app without a Gatekeeper warning.
+Then open Dayline from `/Applications`, allow calendar access, and turn on *Settings › General › Launch at Login*. Files that `gh` downloads aren't quarantined, so macOS opens the app without a Gatekeeper warning. If you download the zip in a browser instead, you get the same one-time "Not Opened" dialog as described for friends below.
 
 ### Sending it to a friend
 
 1. Send them `Dayline-0.2.zip`. The repository is private, so either send the file directly (AirDrop, mail, cloud drive) or add them as a collaborator.
-2. They double-click the zip and drag `Dayline.app` into *Applications*.
-3. On first launch macOS says it can't verify the app, because it isn't notarized by Apple (see ADR-22). They click *Done*, then go to *System Settings › Privacy & Security*, scroll to "Dayline was blocked…", click *Open Anyway* and confirm. This is only needed once.
+2. They double-click the zip and drag `Dayline.app` into *Applications*. Safari usually unpacks the zip by itself (setting *Open "safe" files after downloading*), so they may find `Dayline.app` in *Downloads* straight away.
+3. On first launch macOS says "“Dayline” Not Opened … Apple could not verify…", because the app isn't notarized by Apple (see ADR-22). They click *Done* (not *Move to Trash*), then go to *System Settings › Privacy & Security*, scroll to "“Dayline” was blocked…", click *Open Anyway* and confirm with their password or Touch ID. This is only needed once per downloaded version.
 
    In Terminal this does the same:
 
