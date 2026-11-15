@@ -1,6 +1,6 @@
 Dayline {{VERSION}}, your day as a thin line at the edge of the screen
 
-You need macOS 14 or later, on Apple silicon or Intel.
+You need a Mac with Apple silicon (M1 or newer) and macOS 14 or later.
 
 
 1. Install it

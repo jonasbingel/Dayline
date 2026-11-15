@@ -3,7 +3,7 @@
 #   ./build.sh           build build/Dayline.app
 #   ./build.sh test      run the self-tests
 #   ./build.sh install   build and copy to ~/Applications
-#   ./build.sh release   build a universal (Apple Silicon + Intel) app and zip it with the install guide
+#   ./build.sh release   build the app (Apple silicon) and zip it with the install guide
 #                        to build/Dayline-<version>.zip (one folder "Dayline": Dayline.app + "How to open Dayline.txt")
 #   ./build.sh icon      regenerate Resources/AppIcon.icns from Resources/AppIcon.svg
 set -euo pipefail
@@ -31,18 +31,11 @@ if [[ "${1:-}" == "icon" ]]; then
 fi
 
 APP=build/Dayline.app
-ARCHS=$(uname -m)
-[[ "${1:-}" == "release" ]] && ARCHS="arm64 x86_64" # universal, so it also runs on Intel Macs
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
-BINS=()
-for arch in $ARCHS; do
-  swiftc $CACHE -O -swift-version 5 -parse-as-library -target "$arch-apple-macos14.0" \
-    Sources/*.swift -o "build/Dayline-$arch"
-  BINS+=("build/Dayline-$arch")
-done
-lipo -create "${BINS[@]}" -output "$APP/Contents/MacOS/Dayline"
-rm -f "${BINS[@]}"
+# Apple silicon only: no Intel code that could ever run under Rosetta (removed in macOS 28), see ADR-24.
+swiftc $CACHE -O -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 \
+  Sources/*.swift -o "$APP/Contents/MacOS/Dayline"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 mkdir -p "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"

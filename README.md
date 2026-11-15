@@ -20,25 +20,25 @@ Ignored events: all-day events, events of 24 hours or more (Calendar.app shows t
 
 ## Install
 
-Dayline runs on macOS 14 or later, on Apple Silicon and Intel Macs. Each release ships `Dayline-<version>.zip`. It unpacks to a folder `Dayline` with the ready-to-use `Dayline.app` and `How to open Dayline.txt`, a short install guide for people who don't read this README.
+Dayline runs on Macs with Apple silicon (M1 or newer) and macOS 14 or later. Each release ships `Dayline-<version>.zip`. It unpacks to a folder `Dayline` with the ready-to-use `Dayline.app` and `How to open Dayline.txt`, a short install guide for people who don't read this README.
 
 ### On your own Mac (also after reinstalling macOS)
 
 Download the zip with the GitHub CLI and unpack it into `/Applications`:
 
 ```bash
-gh release download v0.2 -R jonasbingel/Dayline -p 'Dayline-*.zip' -D ~/Downloads
+gh release download v0.2.1 -R jonasbingel/Dayline -p 'Dayline-*.zip' -D ~/Downloads
 ```
 
 ```bash
-ditto -x -k ~/Downloads/Dayline-0.2.zip ~/Downloads && ditto ~/Downloads/Dayline/Dayline.app /Applications/Dayline.app
+ditto -x -k ~/Downloads/Dayline-0.2.1.zip ~/Downloads && ditto ~/Downloads/Dayline/Dayline.app /Applications/Dayline.app
 ```
 
 Then open Dayline from `/Applications`, allow calendar access, and turn on *Settings › General › Launch at Login*. Files that `gh` downloads aren't quarantined, so macOS opens the app without a Gatekeeper warning. If you download the zip in a browser instead, you get the same one-time "Not Opened" dialog as described for friends below.
 
 ### Sending it to a friend
 
-1. Send them `Dayline-0.2.zip`. The repository is private, so either send the file directly (AirDrop, mail, cloud drive) or add them as a collaborator.
+1. Send them `Dayline-0.2.1.zip`. The repository is private, so either send the file directly (AirDrop, mail, cloud drive) or add them as a collaborator.
 2. They double-click the zip and drag `Dayline.app` into *Applications*. Safari usually unpacks the zip by itself (setting *Open "safe" files after downloading*), so they may find `Dayline.app` in *Downloads* straight away.
 3. On first launch macOS says "“Dayline” Not Opened … Apple could not verify…", because the app isn't notarized by Apple (see ADR-22). They click *Done* (not *Move to Trash*), then go to *System Settings › Privacy & Security*, scroll to "“Dayline” was blocked…", click *Open Anyway* and confirm with their password or Touch ID. This is only needed once per downloaded version.
 
@@ -59,11 +59,11 @@ Not offered for now. A cask would need its own tap with a custom download strate
 ### Making a release
 
 1. Raise `CFBundleShortVersionString` in `Resources/Info.plist`.
-2. Run `./build.sh release`. This builds a universal app and packs it with the install guide (`Resources/INSTALL.txt`, with the version filled in) as `build/Dayline-<version>.zip`.
+2. Run `./build.sh release`. This builds the app and packs it with the install guide (`Resources/INSTALL.txt`, with the version filled in) as `build/Dayline-<version>.zip`.
 3. Create the release:
 
 ```bash
-gh release create v0.2 build/Dayline-0.2.zip --title "Dayline 0.2"
+gh release create v0.2.1 build/Dayline-0.2.1.zip --title "Dayline 0.2.1"
 ```
 
 ## Build and run
@@ -266,12 +266,18 @@ Each decision has a number, a date, the context, the decision and its consequenc
 - **Context:** The app has to be reinstallable after a fresh macOS install and shareable with friends. There's no paid Apple Developer ID, so no Developer ID signing or notarization. The repository is private.
 - **Decision:** `./build.sh release` builds arm64 and x86_64 binaries, merges them with `lipo`, signs the app ad hoc and packs it with `ditto`, which keeps the signature intact. The zip is attached to a GitHub release. Homebrew isn't offered. A private repository needs a custom download strategy with a token, and since 2026 Homebrew no longer lets casks bypass Gatekeeper for apps that aren't notarized.
 - **Consequences:** A download through a browser or AirDrop is quarantined, so the first launch needs *Open Anyway* or `xattr`. Downloads through `gh release download` aren't quarantined. Revisit with a Developer ID (notarization) or a public repository (Homebrew tap).
+- *Amended by ADR-24:* releases are Apple silicon only now.
 - *Addendum:* the zip holds a folder `Dayline` with `Dayline.app` and `How to open Dayline.txt`, following the layout of a friend's app that is shared the same way. The text walks friends through the Gatekeeper steps without the README.
 
 ### ADR-23 · App icon from an SVG source, generated .icns committed (2026-11-15)
 - **Context:** The app needs an icon in Finder, the Dock and Applications. Icon Composer and `actool` (Liquid Glass `.icon` files) need Xcode, and only the Command Line Tools are installed. The user chose proposal "A · The line" out of three.
 - **Decision:** `Resources/AppIcon.svg` is the source. It is a flat 1024 × 1024 artwork in Apple's icon grid: an 824 pt squircle with corner radius 185, showing the line with pills and the now-line. `./build.sh icon` renders it through `NSImage` into all ten iconset sizes with `Tools/MakeIcon.swift`, and `iconutil` packs them into `Resources/AppIcon.icns`. The `.icns` is committed, so a normal build doesn't need to render it. `build.sh` copies it into the bundle, and `CFBundleIconFile` points to it.
 - **Consequences:** Because it fills the standard squircle, macOS 26+ shows it like a native icon, adding its own glass edge, instead of putting it in a grey frame. Changing the icon means editing the SVG and regenerating the `.icns`.
+
+### ADR-24 · Apple silicon only (2026-11-15, amends ADR-22)
+- **Context:** The universal release also contained Intel code. Checking that code under Rosetta (`arch -x86_64`) made macOS 27 show "App Update Required … a component that will not open in macOS 28", because Rosetta goes away for general apps in macOS 28. Normal launches ran natively and never used Rosetta, but the Intel code was dead weight on the user's Macs. macOS 27 no longer supports Intel Macs anyway.
+- **Decision:** All builds target `arm64-apple-macos14.0` only. There is no `lipo` and no x86_64 slice.
+- **Consequences:** Dayline can't end up running under Rosetta, and the binary is about half the size. Intel Macs, even on macOS 14–26, can't run it. Don't test with `arch -x86_64` either.
 
 ## Good to know
 
