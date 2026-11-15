@@ -23,6 +23,6 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Dayline zeigt deine heutigen Termine in einer Leiste am Bildschirmrand und optional in der Menüleiste an. Die Daten verlassen deinen Mac nicht.</string>
+	<string>Dayline shows today’s events in a line at the edge of your screen and, optionally, in the menu bar. Your data never leaves your Mac.</string>
 </dict>
 </plist>

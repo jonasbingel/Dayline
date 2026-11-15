@@ -13,33 +13,33 @@ import Foundation
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Europe/Berlin")!
         let day = cal.date(from: DateComponents(year: 2026, month: 11, day: 16, hour: 12))!
-        func t(_ h: Int, _ m: Int = 0, dayOffset: Int = 0) -> Date {
+        func t(_ h: Int, _ m: Int = 0, _ s: Int = 0, dayOffset: Int = 0) -> Date {
             let d = cal.date(byAdding: .day, value: dayOffset, to: day)!
-            return cal.date(bySettingHour: h, minute: m, second: 0, of: d)!
+            return cal.date(bySettingHour: h, minute: m, second: s, of: d)!
         }
         func ev(_ title: String, _ s: Date, _ e: Date) -> BarEvent {
             BarEvent(id: title, title: title, start: s, end: e, color: CGColor(gray: 0.5, alpha: 1))
         }
 
-        // duration
-        check(DayModel.duration(23 * 60) == "23 Min", "23 Min")
-        check(DayModel.duration(22 * 60 + 1) == "23 Min", "rounds up")
-        check(DayModel.duration(5) == "1 Min", "minimum 1 Min")
-        check(DayModel.duration(60 * 60) == "1 Std", "1 Std")
-        check(DayModel.duration(65 * 60) == "1 Std 5 Min", "1 Std 5 Min")
+        // duration (English)
+        check(DayModel.duration(23 * 60) == "23 min", "23 min")
+        check(DayModel.duration(22 * 60 + 1) == "23 min", "rounds up")
+        check(DayModel.duration(5) == "1 min", "minimum 1 min")
+        check(DayModel.duration(60 * 60) == "1 h", "1 h")
+        check(DayModel.duration(65 * 60) == "1 h 5 min", "1 h 5 min")
 
         // truncate
-        check(DayModel.truncate("  ", 10) == "Ohne Titel", "empty title")
-        check(DayModel.truncate("Kurz", 10) == "Kurz", "short title unchanged")
-        check(DayModel.truncate("Ein sehr langer Titel", 10) == "Ein sehr…", "long title truncated: \(DayModel.truncate("Ein sehr langer Titel", 10))")
+        check(DayModel.truncate("  ", 10) == "Untitled", "empty title")
+        check(DayModel.truncate("Short", 10) == "Short", "short title unchanged")
+        check(DayModel.truncate("A very long title", 10) == "A very lo…", "long title truncated: \(DayModel.truncate("A very long title", 10))")
 
         // statusText
         let standup = ev("Standup", t(9), t(9, 30))
-        let lunch = ev("Mittag", t(12), t(13))
+        let lunch = ev("Lunch", t(12), t(13))
         let review = ev("Review", t(9, 15), t(10))
-        check(DayModel.statusText(now: t(9, 7), events: [standup, lunch]) == "Standup · noch 23 Min", "current event")
-        check(DayModel.statusText(now: t(9, 20), events: [review, standup]) == "Standup · noch 10 Min", "overlap picks earliest end")
-        check(DayModel.statusText(now: t(10, 55), events: [standup, lunch]) == "Mittag in 1 Std 5 Min", "next event")
+        check(DayModel.statusText(now: t(9, 7), events: [standup, lunch]) == "Standup · 23 min left", "current event")
+        check(DayModel.statusText(now: t(9, 20), events: [review, standup]) == "Standup · 10 min left", "overlap picks earliest end")
+        check(DayModel.statusText(now: t(10, 55), events: [standup, lunch]) == "Lunch in 1 h 5 min", "next event")
         check(DayModel.statusText(now: t(9, 30), events: [standup]) == nil, "end is exclusive, nothing next")
         check(DayModel.statusText(now: t(14), events: []) == nil, "no events")
 
@@ -55,26 +55,66 @@ import Foundation
         let triple = DayModel.layout([ev("X", t(9), t(10)), ev("Y", t(9), t(10)), ev("Z", t(9), t(10))])
         check(Set(triple.map(\.column)) == [0, 1, 2] && triple.allSatisfy { $0.columns == 3 }, "three identical events")
 
-        // visibleRange
-        let r1 = DayModel.visibleRange(day: day, events: [standup], startHour: 7, endHour: 22, calendar: cal)
+        // visibleRange (minutes of the day)
+        func range(_ events: [BarEvent], _ s: Int, _ e: Int, now: Date? = nil) -> ClosedRange<Date> {
+            DayModel.visibleRange(day: day, events: events, startMinute: s, endMinute: e, now: now, calendar: cal)
+        }
+        let r1 = range([standup], 7 * 60, 22 * 60)
         check(r1.lowerBound == t(7) && r1.upperBound == t(22), "default range")
+        let r1b = range([], 7 * 60 + 30, 21 * 60 + 45)
+        check(r1b.lowerBound == t(7, 30) && r1b.upperBound == t(21, 45), "minutes are kept: \(r1b)")
         let early = ev("Early", t(5, 45), t(6, 15)), late = ev("Late", t(22, 10), t(23, 5))
-        let r2 = DayModel.visibleRange(day: day, events: [early, late], startHour: 7, endHour: 22, calendar: cal)
+        let r2 = range([early, late], 7 * 60, 22 * 60)
         check(r2.lowerBound == t(5) && r2.upperBound == t(0, dayOffset: 1), "expands to whole hours: \(r2)")
         let overnight = ev("Night", t(23, dayOffset: -1), t(1, 30))
-        let r3 = DayModel.visibleRange(day: day, events: [overnight], startHour: 7, endHour: 24, calendar: cal)
+        let r3 = range([overnight], 7 * 60, 24 * 60)
         check(r3.lowerBound == t(0) && r3.upperBound == t(0, dayOffset: 1), "clamped to today: \(r3)")
         let tomorrow = ev("Tomorrow", t(9, dayOffset: 1), t(10, dayOffset: 1))
-        let r4 = DayModel.visibleRange(day: day, events: [tomorrow], startHour: 8, endHour: 18, calendar: cal)
+        let r4 = range([tomorrow], 8 * 60, 18 * 60)
         check(r4.lowerBound == t(8) && r4.upperBound == t(18), "other days ignored")
-        let r5 = DayModel.visibleRange(day: day, events: [], startHour: 23, endHour: 23, calendar: cal)
+        let r5 = range([], 23 * 60, 23 * 60)
         check(r5.lowerBound < r5.upperBound, "never empty")
-        let r6 = DayModel.visibleRange(day: day, events: [], startHour: 7, endHour: 22, now: t(23, 30), calendar: cal)
+        let r5b = range([], 20 * 60, 8 * 60)
+        check(r5b.lowerBound < r5b.upperBound, "end before start never empty: \(r5b)")
+        let r6 = range([], 7 * 60, 22 * 60, now: t(23, 30))
         check(r6.upperBound == t(0, dayOffset: 1), "late now-line stays visible: \(r6)")
-        let r7 = DayModel.visibleRange(day: day, events: [], startHour: 7, endHour: 22, now: t(6, 15), calendar: cal)
+        let r7 = range([], 7 * 60, 22 * 60, now: t(6, 15))
         check(r7.lowerBound == t(6) && r7.upperBound == t(22), "early now-line stays visible: \(r7)")
-        let r8 = DayModel.visibleRange(day: day, events: [], startHour: 7, endHour: 22, now: t(22), calendar: cal)
-        check(r8.upperBound == t(23), "now exactly at end hour widens by one hour: \(r8)")
+        let r8 = range([], 7 * 60, 22 * 60, now: t(22))
+        check(r8.upperBound == t(23), "now exactly at end widens by one hour: \(r8)")
+
+        let springForward = cal.date(from: DateComponents(year: 2027, month: 3, day: 28, hour: 12))!
+        let dst = DayModel.visibleRange(day: springForward, events: [], startMinute: 7 * 60, endMinute: 22 * 60, calendar: cal)
+        check(cal.component(.hour, from: dst.lowerBound) == 7 && cal.component(.hour, from: dst.upperBound) == 22, "DST day keeps clock times: \(dst)")
+
+        // hideUntil
+        check(DayModel.hideUntil(.tenMinutes, now: t(9, 7), events: [], calendar: cal) == t(9, 17), "hide 10 min")
+        check(DayModel.hideUntil(.oneHour, now: t(9, 7), events: [], calendar: cal) == t(10, 7), "hide 1 h")
+        check(DayModel.hideUntil(.endOfEvent, now: t(9, 20), events: [review, standup], calendar: cal) == t(9, 30), "hide until end of current event")
+        check(DayModel.hideUntil(.endOfEvent, now: t(11), events: [standup, lunch], calendar: cal) == nil, "no current event")
+        check(DayModel.hideUntil(.endOfDay, now: t(9, 7), events: [], calendar: cal) == t(0, dayOffset: 1), "hide until midnight")
+
+        // warnings: ids of events in their warning window
+        let w1 = DayModel.warnings(now: t(11, 55), events: [standup, lunch], beforeStart: 300, beforeEnd: nil)
+        check(w1 == ["Lunch"], "warn 5 min before start: \(w1)")
+        let w2 = DayModel.warnings(now: t(11, 54), events: [lunch], beforeStart: 300, beforeEnd: nil)
+        check(w2.isEmpty, "not yet in window")
+        let w3 = DayModel.warnings(now: t(12), events: [lunch], beforeStart: 300, beforeEnd: nil)
+        check(w3.isEmpty, "start warning ends when the event starts")
+        let w4 = DayModel.warnings(now: t(12, 56), events: [lunch], beforeStart: 300, beforeEnd: 300)
+        check(w4 == ["Lunch"], "warn 5 min before end")
+        let w5 = DayModel.warnings(now: t(13), events: [lunch], beforeStart: nil, beforeEnd: 300)
+        check(w5.isEmpty, "end warning ends with the event")
+        let w6 = DayModel.warnings(now: t(12, 56), events: [lunch], beforeStart: 300, beforeEnd: nil)
+        check(w6.isEmpty, "end warning off")
+
+        // crossings: events that started / ended in (from, to]
+        let x1 = DayModel.crossings(events: [standup, lunch], from: t(8, 59, 30), to: t(9, 0, 30))
+        check(x1.started.map(\.id) == ["Standup"] && x1.ended.isEmpty, "standup started")
+        let x2 = DayModel.crossings(events: [standup, review], from: t(9, 29, 30), to: t(9, 30, 30))
+        check(x2.ended.map(\.id) == ["Standup"] && x2.started.isEmpty, "standup ended")
+        let x3 = DayModel.crossings(events: [standup], from: t(9), to: t(9, 1))
+        check(x3.started.isEmpty, "start exactly at from is not counted again")
 
         print(failures == 0 ? "All self-tests passed." : "\(failures) self-test(s) failed.")
         exit(failures == 0 ? 0 : 1)

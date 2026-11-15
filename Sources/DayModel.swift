@@ -48,14 +48,16 @@ enum DayModel {
         return result
     }
 
-    /// The span of `day` the bar shows: the configured hours, widened to whole hours so no event of that day
-    /// is cut off and the now-line (if `now` is that day) stays visible.
-    static func visibleRange(day: Date, events: [BarEvent], startHour: Int, endHour: Int, now: Date? = nil,
+    /// The span of `day` the bar shows: the configured start/end (minutes after midnight, 1440 = next midnight),
+    /// widened to whole hours so no event of that day is cut off and the now-line (if `now` is that day) stays visible.
+    static func visibleRange(day: Date, events: [BarEvent], startMinute: Int, endMinute: Int, now: Date? = nil,
                              calendar: Calendar = .current) -> ClosedRange<Date> {
         let dayStart = calendar.startOfDay(for: day)
         let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart)!
-        func at(_ hour: Int) -> Date {
-            hour >= 24 ? dayEnd : calendar.date(bySettingHour: max(0, hour), minute: 0, second: 0, of: dayStart) ?? dayStart
+        func at(_ minute: Int) -> Date {
+            // Clock time, not elapsed minutes, so DST change days keep 07:00 at 07:00.
+            minute >= 1440 ? dayEnd
+                : calendar.date(bySettingHour: max(0, minute) / 60, minute: max(0, minute) % 60, second: 0, of: dayStart) ?? dayStart
         }
         func floorHour(_ d: Date) -> Date { calendar.dateInterval(of: .hour, for: d)?.start ?? d }
         func ceilHour(_ d: Date) -> Date {
@@ -63,8 +65,8 @@ enum DayModel {
             return f == d ? d : calendar.date(byAdding: .hour, value: 1, to: f)!
         }
 
-        var lower = at(startHour)
-        var upper = at(endHour)
+        var lower = at(startMinute)
+        var upper = at(endMinute)
         for e in events where e.end > dayStart && e.start < dayEnd {
             lower = min(lower, floorHour(max(e.start, dayStart)))
             upper = max(upper, min(ceilHour(min(e.end, dayEnd)), dayEnd))
@@ -78,10 +80,15 @@ enum DayModel {
         return lower...upper
     }
 
+    /// The running event; with overlaps, the one that ends first.
+    static func currentEvent(now: Date, events: [BarEvent]) -> BarEvent? {
+        events.filter { $0.start <= now && now < $0.end }.min { $0.end < $1.end }
+    }
+
     /// Menu bar text: the running event with time left, else the next one with time until it starts.
     static func statusText(now: Date, events: [BarEvent], maxTitle: Int = 24) -> String? {
-        if let current = events.filter({ $0.start <= now && now < $0.end }).min(by: { $0.end < $1.end }) {
-            return "\(truncate(current.title, maxTitle)) · noch \(duration(current.end.timeIntervalSince(now)))"
+        if let current = currentEvent(now: now, events: events) {
+            return "\(truncate(current.title, maxTitle)) · \(duration(current.end.timeIntervalSince(now))) left"
         }
         if let next = events.filter({ $0.start > now }).min(by: { $0.start < $1.start }) {
             return "\(truncate(next.title, maxTitle)) in \(duration(next.start.timeIntervalSince(now)))"
@@ -89,17 +96,45 @@ enum DayModel {
         return nil
     }
 
-    /// German short duration, rounded up to whole minutes so "noch 1 Min" shows until the very end.
+    enum HideOption {
+        case tenMinutes, oneHour, endOfEvent, endOfDay
+    }
+
+    /// When a "Hide Line" snooze ends. Nil for "end of event" when no event is running.
+    static func hideUntil(_ option: HideOption, now: Date, events: [BarEvent], calendar: Calendar = .current) -> Date? {
+        switch option {
+        case .tenMinutes: return now.addingTimeInterval(10 * 60)
+        case .oneHour: return now.addingTimeInterval(60 * 60)
+        case .endOfEvent: return currentEvent(now: now, events: events)?.end
+        case .endOfDay: return calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
+        }
+    }
+
+    /// Ids of events in a warning window: `beforeStart` seconds before they start, or `beforeEnd` seconds before they end.
+    static func warnings(now: Date, events: [BarEvent], beforeStart: TimeInterval?, beforeEnd: TimeInterval?) -> Set<String> {
+        Set(events.filter { e in
+            if let lead = beforeStart, e.start.addingTimeInterval(-lead) <= now, now < e.start { return true }
+            if let lead = beforeEnd, e.end.addingTimeInterval(-lead) <= now, now < e.end, e.start <= now { return true }
+            return false
+        }.map(\.id))
+    }
+
+    /// Events that started or ended in the interval (from, to], for the start/end flash.
+    static func crossings(events: [BarEvent], from: Date, to: Date) -> (started: [BarEvent], ended: [BarEvent]) {
+        (events.filter { from < $0.start && $0.start <= to }, events.filter { from < $0.end && $0.end <= to })
+    }
+
+    /// English short duration, rounded up to whole minutes so "1 min left" shows until the very end.
     static func duration(_ seconds: TimeInterval) -> String {
         let minutes = max(1, Int((seconds / 60).rounded(.up)))
-        if minutes < 60 { return "\(minutes) Min" }
+        if minutes < 60 { return "\(minutes) min" }
         let h = minutes / 60, m = minutes % 60
-        return m == 0 ? "\(h) Std" : "\(h) Std \(m) Min"
+        return m == 0 ? "\(h) h" : "\(h) h \(m) min"
     }
 
     static func truncate(_ s: String, _ max: Int) -> String {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.isEmpty { return "Ohne Titel" }
+        if t.isEmpty { return "Untitled" }
         return t.count <= max ? t : String(t.prefix(max - 1)).trimmingCharacters(in: .whitespaces) + "…"
     }
 }

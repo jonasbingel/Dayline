@@ -1,157 +1,197 @@
 import AppKit
 
-/// LAUNCH Rhein-Main brand colours and Montserrat (falls back to the system font if it isn't installed).
-enum Brand {
-    static let navy = NSColor(srgbRed: 0, green: 3 / 255, blue: 35 / 255, alpha: 1)
-    static let sky = NSColor(srgbRed: 166 / 255, green: 221 / 255, blue: 1, alpha: 1)
-    static func font(_ size: CGFloat, bold: Bool = false) -> NSFont {
-        NSFont(name: bold ? "Montserrat-Bold" : "Montserrat-Medium", size: size)
-            ?? .systemFont(ofSize: size, weight: bold ? .bold : .medium)
-    }
-}
-
-/// The day timeline, drawn by hand: hour grid, event blocks, past events greyed, red now-line, hover card.
-/// It only redraws when data, time (once a minute) or the hovered event changes.
+/// The day line, drawn by hand: rounded background, event pills, past events faded, warnings, red now-line.
+/// Narrow, events are plain pills; from `Settings.textWidth` on they show title and time.
+/// It only redraws when data, time (once a minute), size or the hovered event changes.
 @MainActor final class BarView: NSView {
-    var rounded = false { didSet { needsDisplay = true } }
+    enum Side { case left, right }
+
+    /// Transparent margin around the line: room for the now-dot and the resize grab zone.
+    static let margin = NSSize(width: 7, height: 4)
+
+    var dotSide = Side.left { didSet { needsDisplay = true } }
+    var resizableSides: Set<Side> = [.left]
+    var opacity: CGFloat = 0.85 { didSet { needsDisplay = true } }
+
     var onDragBegan: (() -> Void)?
     var onDragMoved: (() -> Void)?
     var onDragEnded: (() -> Void)?
+    var onResizeBegan: ((Side) -> Void)?
+    var onResizeMoved: (() -> Void)?
+    var onResizeEnded: (() -> Void)?
+    /// The hovered event and its pill in screen coordinates, or nil when the mouse leaves all events.
+    var onHover: ((BarEvent?, NSRect) -> Void)?
+
+    private enum Mouse { case idle, pressed(NSPoint), moving, resizing }
 
     private var now = Date()
     private var placed: [PlacedEvent] = []
+    private var warned: Set<String> = []
     private var range: ClosedRange<Date> = Date()...Date().addingTimeInterval(3600)
-    private var hovered: PlacedEvent?
-    private var dragStart: NSPoint?
-    private var dragging = false
+    private var hovered: String?
+    private var mouse = Mouse.idle
 
-    private static let hourFont = Brand.font(9)
-    private static let titleFont = Brand.font(10, bold: true)
-    private static let timeFont = Brand.font(9)
-    private static let pillFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .bold)
+    private static let titleFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
+    private static let timeFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
     private static let timeFormat: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
         return f
     }()
 
-    private let pad: CGFloat = 8
-    private let gutter: CGFloat = 30
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true // for the start/end flash
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    func update(events: [BarEvent], now: Date, startHour: Int, endHour: Int) {
+    func update(events: [BarEvent], now: Date, startMinute: Int, endMinute: Int, warned: Set<String>) {
         self.now = now
-        range = DayModel.visibleRange(day: now, events: events, startHour: startHour, endHour: endHour, now: now)
+        self.warned = warned
+        range = DayModel.visibleRange(day: now, events: events, startMinute: startMinute, endMinute: endMinute, now: now)
         placed = DayModel.layout(events.filter { $0.end > range.lowerBound && $0.start < range.upperBound })
-        if let h = hovered { hovered = placed.first { $0.event.id == h.event.id } }
+        if let h = hovered, !placed.contains(where: { $0.event.id == h }) { clearHover() }
         needsDisplay = true
     }
 
     func clearHover() {
-        if hovered != nil { hovered = nil; needsDisplay = true }
+        guard hovered != nil else { return }
+        hovered = nil
+        onHover?(nil, .zero)
     }
 
-    /// For snapshots: show the hover card for the event with this title.
-    func hover(title: String) { hovered = placed.first { $0.event.title == title }; needsDisplay = true }
+    /// Briefly pulses the line in `color` (event start/end animation).
+    func flash(_ color: CGColor) {
+        let l = CALayer()
+        l.frame = lineRect
+        l.cornerRadius = cornerRadius
+        l.backgroundColor = color
+        l.opacity = 0
+        layer?.addSublayer(l)
+        let pulse = CAKeyframeAnimation(keyPath: "opacity")
+        pulse.values = [0, 0.75, 0, 0.75, 0]
+        pulse.duration = 1.4
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { l.removeFromSuperlayer() }
+        l.add(pulse, forKey: "flash")
+        CATransaction.commit()
+    }
 
     // MARK: Geometry
+
+    /// The visible line inside the transparent margin.
+    var lineRect: NSRect { bounds.insetBy(dx: Self.margin.width, dy: Self.margin.height) }
+    var cornerRadius: CGFloat { min(lineRect.width / 2, 12) }
+    private var showsText: Bool { lineRect.width >= Settings.textWidth }
+
+    private var content: NSRect {
+        lineRect.insetBy(dx: showsText ? 5 : 4, dy: max(cornerRadius, 8))
+    }
 
     private func y(_ date: Date) -> CGFloat {
         let total = range.upperBound.timeIntervalSince(range.lowerBound)
         let f = max(0, min(1, date.timeIntervalSince(range.lowerBound) / total))
-        return pad + CGFloat(f) * (bounds.height - 2 * pad)
+        return content.minY + CGFloat(f) * content.height
     }
 
     private func rect(for p: PlacedEvent) -> NSRect {
-        let width = (bounds.width - gutter - 4) / CGFloat(p.columns)
+        let gap: CGFloat = 2
+        let c = content
+        let width = (c.width - gap * CGFloat(p.columns - 1)) / CGFloat(p.columns)
         let top = y(p.event.start)
         let bottom = max(y(p.event.end), top + 4)
-        return NSRect(x: gutter + width * CGFloat(p.column), y: top, width: width, height: bottom - top)
-            .insetBy(dx: 1, dy: 0.5)
+        return NSRect(x: c.minX + (width + gap) * CGFloat(p.column), y: top, width: width, height: bottom - top)
+            .insetBy(dx: 0, dy: 0.5)
     }
 
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
-        let background = rounded
-            ? NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10)
-            : NSBezierPath(rect: bounds)
-        Brand.navy.withAlphaComponent(0.92).setFill()
+        let background = NSBezierPath(roundedRect: lineRect, xRadius: cornerRadius, yRadius: cornerRadius)
+        NSColor(white: 0.93, alpha: opacity).setFill()
         background.fill()
+        NSColor(white: 0, alpha: 0.08).setStroke()
+        background.lineWidth = 0.5
+        background.stroke()
+
+        NSGraphicsContext.saveGraphicsState()
         background.addClip()
-
-        drawHours()
         for p in placed { drawEvent(p) }
-        drawNowLine()
-        if let h = hovered { drawHoverCard(h) }
-    }
+        let nowY = range.contains(now) ? y(now) : nil
+        if let nowY {
+            NSColor.systemRed.setFill()
+            NSRect(x: lineRect.minX, y: nowY - 1, width: lineRect.width, height: 2).fill()
+        }
+        NSGraphicsContext.restoreGraphicsState()
 
-    private func drawHours() {
-        let cal = Calendar.current
-        let hours = max(1, range.upperBound.timeIntervalSince(range.lowerBound) / 3600)
-        let step = (bounds.height - 2 * pad) / CGFloat(hours) < 14 ? 2 : 1
-        let attrs: [NSAttributedString.Key: Any] = [.font: Self.hourFont, .foregroundColor: Brand.sky.withAlphaComponent(0.7)]
-        var hour = range.lowerBound
-        var index = 0
-        while hour <= range.upperBound {
-            let yy = y(hour).rounded()
-            Brand.sky.withAlphaComponent(0.12).setFill()
-            NSRect(x: gutter - 4, y: yy, width: bounds.width - gutter + 4, height: 1).fill()
-            if index % step == 0 {
-                var h = cal.component(.hour, from: hour)
-                if h == 0 && hour == range.upperBound && hour != range.lowerBound { h = 24 }
-                let label = "\(h)" as NSString
-                let size = label.size(withAttributes: attrs)
-                label.draw(at: NSPoint(x: gutter - 8 - size.width, y: yy - size.height / 2), withAttributes: attrs)
-            }
-            guard let next = cal.date(byAdding: .hour, value: 1, to: hour) else { break }
-            hour = next
-            index += 1
+        // The dot sits on the line's inner edge and sticks out into the margin, like daybar's.
+        if let nowY {
+            let x = dotSide == .left ? lineRect.minX : lineRect.maxX
+            NSColor.systemRed.setFill()
+            NSBezierPath(ovalIn: NSRect(x: x - 4.5, y: nowY - 4.5, width: 9, height: 9)).fill()
         }
     }
 
     private func drawEvent(_ p: PlacedEvent) {
         let r = rect(for: p)
         let past = p.event.end <= now
-        let current = p.event.start <= now && now < p.event.end
-        // sRGB fallback: luminance() reads RGB components, which throws on catalog colours like .systemBlue.
+        // sRGB fallback: the luminance below reads RGB components, which throws on catalog colours like .systemBlue.
         let base = NSColor(cgColor: p.event.color)?.usingColorSpace(.sRGB) ?? NSColor(srgbRed: 0, green: 0.48, blue: 1, alpha: 1)
-        let path = NSBezierPath(roundedRect: r, xRadius: 3, yRadius: 3)
-        (past ? NSColor(white: 0.55, alpha: 0.3) : base.withAlphaComponent(0.88)).setFill()
+        let radius = showsText ? min(6, r.height / 2) : min(r.width, r.height) / 2
+        let path = NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius)
+        base.withAlphaComponent(past ? 0.3 : 0.9).setFill()
         path.fill()
-        if current {
-            NSColor.white.withAlphaComponent(0.9).setStroke()
-            path.lineWidth = 1.5
-            path.stroke()
+        if warned.contains(p.event.id) {
+            // Outside the pill, so it also shows on yellow calendars.
+            let ring = NSBezierPath(roundedRect: r.insetBy(dx: -1.5, dy: -1.5), xRadius: radius + 1.5, yRadius: radius + 1.5)
+            ring.lineWidth = 2
+            NSColor.systemYellow.setStroke()
+            ring.stroke()
         }
+        guard showsText else { return }
 
-        let box = r.insetBy(dx: 3, dy: 1.5)
-        let titleLH = Self.lineHeight(Self.titleFont), timeLH = Self.lineHeight(Self.timeFont)
-        guard box.height >= titleLH - 2, box.width >= 10 else { return }
-        let textColor: NSColor = past ? NSColor(white: 1, alpha: 0.45) : (Self.luminance(base) > 0.62 ? Brand.navy : .white)
-
-        var time: String?
-        if box.height >= titleLH + timeLH {
-            let full = timeSpan(p.event), short = Self.timeFormat.string(from: p.event.start)
-            time = [full, short].first { Self.width($0, Self.timeFont) <= box.width }
-        }
-        let maxLines = max(1, Int((box.height - (time == nil ? 0 : timeLH)) / titleLH))
-        let lines = Self.wrap(DayModel.truncate(p.event.title, 200), font: Self.titleFont, width: box.width, maxLines: maxLines)
+        let box = r.insetBy(dx: 5, dy: 2)
+        let titleLH = Self.lineHeight(Self.titleFont)
+        guard box.height >= titleLH - 4, box.width >= 12 else { return }
+        let textColor: NSColor = past ? NSColor(white: 0, alpha: 0.45)
+            : (Self.luminance(base) > 0.6 ? NSColor(white: 0, alpha: 0.85) : .white)
+        let titleAttrs: [NSAttributedString.Key: Any] = [.font: Self.titleFont, .foregroundColor: textColor]
+        let timeAttrs: [NSAttributedString.Key: Any] = [
+            .font: Self.timeFont, .foregroundColor: textColor.withAlphaComponent(textColor.alphaComponent * 0.75)]
+        let title = DayModel.truncate(p.event.title, 200)
+        let time = timeSpan(p.event)
+        let gap: CGFloat = 5
+        let timeW = Self.width(time, Self.timeFont)
+        let timeDY = Self.titleFont.ascender - Self.timeFont.ascender // shared baseline
 
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(rect: r).setClip()
-        var yy = box.minY
-        let titleAttrs: [NSAttributedString.Key: Any] = [.font: Self.titleFont, .foregroundColor: textColor]
-        for line in lines {
-            (line as NSString).draw(at: NSPoint(x: box.minX, y: yy), withAttributes: titleAttrs)
-            yy += titleLH
+        let lines = max(1, Int(box.height / titleLH))
+        func drawLine(_ text: String, time: String?, at yy: CGFloat) {
+            (text as NSString).draw(at: NSPoint(x: box.minX, y: yy), withAttributes: titleAttrs)
+            if let time {
+                let x = text.isEmpty ? box.minX : box.minX + Self.width(text, Self.titleFont) + gap
+                (time as NSString).draw(at: NSPoint(x: x, y: yy + timeDY), withAttributes: timeAttrs)
+            }
         }
-        if let time {
-            (time as NSString).draw(at: NSPoint(x: box.minX, y: yy),
-                                    withAttributes: [.font: Self.timeFont,
-                                                     .foregroundColor: textColor.withAlphaComponent(textColor.alphaComponent * 0.85)])
+        if Self.width(title, Self.titleFont) + gap + timeW <= box.width {
+            drawLine(title, time: time, at: box.minY) // "ETH hours 11:45–14:15"
+        } else if lines >= 2 {
+            var yy = box.minY
+            for line in Self.wrap(title, font: Self.titleFont, width: box.width, maxLines: lines - 1) {
+                drawLine(line, time: nil, at: yy)
+                yy += titleLH
+            }
+            let start = Self.timeFormat.string(from: p.event.start)
+            if let t = [time, start].first(where: { Self.width($0, Self.timeFont) <= box.width }) { drawLine("", time: t, at: yy) }
+        } else if box.width - timeW - gap >= 30 {
+            drawLine(Self.fit(title, font: Self.titleFont, width: box.width - timeW - gap), time: time, at: box.minY)
+        } else {
+            drawLine(Self.fit(title, font: Self.titleFont, width: box.width), time: nil, at: box.minY)
         }
         NSGraphicsContext.restoreGraphicsState()
     }
@@ -159,14 +199,16 @@ enum Brand {
     private static func lineHeight(_ font: NSFont) -> CGFloat { ceil(font.ascender - font.descender + font.leading) }
     private static func width(_ s: String, _ font: NSFont) -> CGFloat { (s as NSString).size(withAttributes: [.font: font]).width }
 
+    /// `s`, cut with "…" so it fits `width`.
+    static func fit(_ s: String, font: NSFont, width: CGFloat) -> String {
+        if Self.width(s, font) <= width { return s }
+        var t = s
+        while !t.isEmpty && Self.width(t + "…", font) > width { t.removeLast() }
+        return t.isEmpty ? "" : t.trimmingCharacters(in: .whitespaces) + "…"
+    }
+
     /// Word-wrapped lines that never split a word. Words that are too long, and leftover text on the last line, end in "…".
     static func wrap(_ text: String, font: NSFont, width: CGFloat, maxLines: Int) -> [String] {
-        func fit(_ s: String) -> String {
-            if Self.width(s, font) <= width { return s }
-            var t = s
-            while !t.isEmpty && Self.width(t + "…", font) > width { t.removeLast() }
-            return t.isEmpty ? "" : t.trimmingCharacters(in: .whitespaces) + "…"
-        }
         var rest = text.split(separator: " ").map(String.init)[...]
         var lines: [String] = []
         while let first = rest.first, lines.count < maxLines {
@@ -180,42 +222,13 @@ enum Brand {
         }
         if !rest.isEmpty, let last = lines.popLast() { lines.append(last + " " + rest.joined(separator: " ")) }
         // A word cut before the last line reads worse ("D… W…") than one truncated line ("Deep W…").
-        if lines.dropLast().contains(where: { Self.width($0, font) > width }) { return [fit(text)].filter { !$0.isEmpty } }
-        return lines.map(fit).filter { !$0.isEmpty }
+        if lines.dropLast().contains(where: { Self.width($0, font) > width }) {
+            return [fit(text, font: font, width: width)].filter { !$0.isEmpty }
+        }
+        return lines.map { fit($0, font: font, width: width) }.filter { !$0.isEmpty }
     }
 
-    private func drawNowLine() {
-        guard range.contains(now) else { return }
-        let yy = y(now)
-        NSColor.systemRed.setFill()
-        NSRect(x: gutter - 2, y: yy - 1, width: bounds.width - gutter + 2, height: 2).fill()
-
-        let label = Self.timeFormat.string(from: now) as NSString
-        let attrs: [NSAttributedString.Key: Any] = [.font: Self.pillFont, .foregroundColor: NSColor.white]
-        let size = label.size(withAttributes: attrs)
-        let pill = NSRect(x: 2, y: yy - size.height / 2 - 1.5, width: gutter - 3, height: size.height + 3)
-        NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
-        label.draw(at: NSPoint(x: pill.midX - size.width / 2, y: pill.minY + 1.5), withAttributes: attrs)
-    }
-
-    private func drawHoverCard(_ p: PlacedEvent) {
-        let text = NSMutableAttributedString(
-            string: DayModel.truncate(p.event.title, 200),
-            attributes: [.font: Self.titleFont, .foregroundColor: Brand.navy])
-        text.append(NSAttributedString(
-            string: "\n" + timeSpan(p.event),
-            attributes: [.font: Self.timeFont, .foregroundColor: Brand.navy.withAlphaComponent(0.8)]))
-        let width = bounds.width - 8
-        let textSize = text.boundingRect(with: NSSize(width: width - 12, height: 120), options: .usesLineFragmentOrigin).size
-        let r = rect(for: p)
-        var card = NSRect(x: 4, y: r.maxY + 4, width: width, height: min(ceil(textSize.height), 120) + 10)
-        if card.maxY > bounds.height - 4 { card.origin.y = max(4, r.minY - 4 - card.height) }
-        Brand.sky.setFill()
-        NSBezierPath(roundedRect: card, xRadius: 6, yRadius: 6).fill()
-        text.draw(with: card.insetBy(dx: 6, dy: 5), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-    }
-
-    private func timeSpan(_ e: BarEvent) -> String {
+    func timeSpan(_ e: BarEvent) -> String {
         "\(Self.timeFormat.string(from: e.start))–\(Self.timeFormat.string(from: e.end))"
     }
 
@@ -223,7 +236,14 @@ enum Brand {
         0.299 * c.redComponent + 0.587 * c.greenComponent + 0.114 * c.blueComponent
     }
 
-    // MARK: Mouse: hover card, drag to move, double-click opens Calendar
+    // MARK: Mouse: hover, drag to move, drag the inner edge to resize, double-click opens Calendar
+
+    private func resizeSide(at point: NSPoint) -> Side? {
+        let grab: CGFloat = 4
+        if resizableSides.contains(.left), point.x < lineRect.minX + grab { return .left }
+        if resizableSides.contains(.right), point.x > lineRect.maxX - grab { return .right }
+        return nil
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -233,16 +253,26 @@ enum Brand {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        guard !dragging else { return }
+        guard case .idle = mouse else { return }
         let point = convert(event.locationInWindow, from: nil)
+        if resizeSide(at: point) != nil {
+            NSCursor.resizeLeftRight.set()
+            clearHover()
+            return
+        }
+        NSCursor.arrow.set()
         let hit = placed.last { rect(for: $0).contains(point) }
-        if hit?.event.id != hovered?.event.id {
-            hovered = hit
-            needsDisplay = true
+        guard hit?.event.id != hovered else { return }
+        hovered = hit?.event.id
+        if let hit, let window {
+            onHover?(hit.event, window.convertToScreen(convert(rect(for: hit), to: nil)))
+        } else {
+            onHover?(nil, .zero)
         }
     }
 
     override func mouseExited(with event: NSEvent) {
+        if case .idle = mouse { NSCursor.arrow.set() }
         clearHover()
     }
 
@@ -251,25 +281,40 @@ enum Brand {
             NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
             return
         }
-        dragStart = NSEvent.mouseLocation
-        dragging = false
+        clearHover()
+        if let side = resizeSide(at: convert(event.locationInWindow, from: nil)) {
+            mouse = .resizing
+            onResizeBegan?(side)
+        } else {
+            mouse = .pressed(NSEvent.mouseLocation)
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start = dragStart else { return }
-        let m = NSEvent.mouseLocation
-        if !dragging, hypot(m.x - start.x, m.y - start.y) > 3 {
-            dragging = true
-            hovered = nil
-            needsDisplay = true
+        switch mouse {
+        case .resizing:
+            onResizeMoved?()
+        case .pressed(let start):
+            let m = NSEvent.mouseLocation
+            guard hypot(m.x - start.x, m.y - start.y) > 3 else { return }
+            mouse = .moving
             onDragBegan?()
+            onDragMoved?()
+        case .moving:
+            onDragMoved?()
+        case .idle:
+            break
         }
-        if dragging { onDragMoved?() }
     }
 
     override func mouseUp(with event: NSEvent) {
-        if dragging { onDragEnded?() }
-        dragging = false
-        dragStart = nil
+        switch mouse {
+        case .resizing: onResizeEnded?()
+        case .moving: onDragEnded?()
+        default: break
+        }
+        mouse = .idle
+        // A resize can end outside the window, where no mouseMoved resets the cursor.
+        if !bounds.contains(convert(event.locationInWindow, from: nil)) { NSCursor.arrow.set() }
     }
 }

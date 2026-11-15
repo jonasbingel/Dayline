@@ -1,41 +1,63 @@
 import AppKit
 
-/// Owns the floating panel: places it on the left/right edge or freely, and handles drag + snap.
-/// shortcut: the bar always lives on the primary screen (the one with the menu bar); add per-screen placement if needed.
+/// Owns the floating panel: docks it to the left/right edge of a display or places it freely,
+/// and handles moving (also to another display), snapping, resizing, the glass background and the hover card.
 @MainActor final class BarController {
     let view = BarView()
+    /// Hidden for a while via "Hide Line"; the app delegate sets it and calls `layout()`.
+    var snoozed = false
+    var isShown: Bool { settings.barVisible && !snoozed }
+
     private let panel: NSPanel
+    private let root = NSView()
+    private var glassView: NSView?
+    private let hover = HoverPanel()
     private let settings: Settings
     private var grabOffset = NSPoint.zero
+    private var resizeStart: (mouseX: CGFloat, frame: NSRect, side: BarView.Side)?
     private let snapDistance: CGFloat = 40
 
     init(settings: Settings) {
         self.settings = settings
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 130, height: 600),
-                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.animationBehavior = .none
-        panel.contentView = view
+        // Explicitly false: the transparent margin (resize grab zone) must take clicks too.
+        panel = floatingPanel(ignoresMouseEvents: false)
+        view.frame = root.bounds
+        view.autoresizingMask = [.width, .height]
+        root.addSubview(view)
+        panel.contentView = root
         view.onDragBegan = { [weak self] in self?.dragBegan() }
         view.onDragMoved = { [weak self] in self?.dragMoved() }
         view.onDragEnded = { [weak self] in self?.dragEnded() }
+        view.onResizeBegan = { [weak self] side in self?.resizeBegan(side) }
+        view.onResizeMoved = { [weak self] in self?.resizeMoved() }
+        view.onResizeEnded = { [weak self] in self?.resizeEnded() }
+        view.onHover = { [weak self] event, rect in self?.showHover(event, rect) }
     }
 
-    private var screen: NSScreen? { NSScreen.screens.first }
+    // MARK: Displays
 
-    /// Applies visibility, edge and width from the settings.
+    /// Stable display id (survives reboots and re-plugging, unlike the CGDirectDisplayID).
+    static func id(of screen: NSScreen) -> String? {
+        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue() else { return nil }
+        return CFUUIDCreateString(nil, uuid) as String
+    }
+
+    /// The display from the settings, or the main one (with the menu bar) if it is unplugged.
+    private var screen: NSScreen? {
+        NSScreen.screens.first { Self.id(of: $0) == settings.screenID } ?? NSScreen.screens.first
+    }
+
+    // MARK: Layout
+
+    /// Applies visibility, display, edge, width and background from the settings.
     func layout() {
-        guard settings.barVisible, let vf = screen?.visibleFrame else {
+        guard isShown, let vf = screen?.visibleFrame else {
             view.clearHover() // an ordered-out window gets no mouseExited
             panel.orderOut(nil)
             return
         }
-        let w = CGFloat(settings.width)
+        let w = windowWidth(CGFloat(settings.width))
         let frame: NSRect
         switch settings.edge {
         case .left: frame = NSRect(x: vf.minX, y: vf.minY, width: w, height: vf.height)
@@ -43,16 +65,23 @@ import AppKit
         case .free:
             let h = freeHeight(vf)
             // Default off-centre, so it doesn't cover the (centred) settings window.
-            let origin = settings.freeOrigin ?? NSPoint(x: vf.maxX - w - snapDistance * 2, y: vf.midY - h / 2)
+            // A free position saved on another display doesn't count here.
+            let origin = settings.freeOrigin.flatMap { vf.contains($0) ? $0 : nil }
+                ?? NSPoint(x: vf.maxX - w - snapDistance * 2, y: vf.midY - h / 2)
             frame = clamp(NSRect(origin: origin, size: NSSize(width: w, height: h)), to: vf)
         }
-        let free = settings.edge == .free
-        view.rounded = free
-        panel.hasShadow = free
-        if panel.frame != frame { panel.setFrame(frame, display: true) }
+        view.dotSide = settings.edge == .left ? .right : .left
+        view.resizableSides = switch settings.edge {
+        case .left: [.right]
+        case .right: [.left]
+        case .free: [.left, .right]
+        }
+        view.opacity = settings.opacity
+        setFrame(frame)
         panel.orderFrontRegardless()
     }
 
+    private func windowWidth(_ lineWidth: CGFloat) -> CGFloat { lineWidth + 2 * BarView.margin.width }
     private func freeHeight(_ vf: NSRect) -> CGFloat { (vf.height * 0.7).rounded() }
 
     private func clamp(_ r: NSRect, to vf: NSRect) -> NSRect {
@@ -62,16 +91,66 @@ import AppKit
         return r
     }
 
+    /// `frame` resized to `height`, with the point at `mouseY` keeping its relative position.
+    private func refit(_ frame: NSRect, height: CGFloat, mouseY: CGFloat) -> NSRect {
+        let rel = (mouseY - frame.minY) / max(frame.height, 1)
+        return NSRect(x: frame.minX, y: mouseY - rel * height, width: frame.width, height: height)
+    }
+
+    private func setFrame(_ frame: NSRect) {
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
+        syncGlass()
+        panel.invalidateShadow()
+    }
+
+    /// Liquid Glass (macOS 26+, a blur material before) behind the hand-drawn line, which tints it with `opacity`.
+    private func syncGlass() {
+        guard settings.glass else {
+            glassView?.removeFromSuperview()
+            glassView = nil
+            return
+        }
+        if glassView == nil {
+            let glass: NSView
+            if #available(macOS 26, *) {
+                glass = NSGlassEffectView()
+            } else {
+                let blur = NSVisualEffectView()
+                blur.material = .hudWindow
+                blur.blendingMode = .behindWindow
+                blur.state = .active
+                blur.wantsLayer = true
+                blur.layer?.masksToBounds = true
+                glass = blur
+            }
+            root.addSubview(glass, positioned: .below, relativeTo: view)
+            glassView = glass
+        }
+        root.layoutSubtreeIfNeeded()
+        glassView?.frame = view.convert(view.lineRect, to: root)
+        if #available(macOS 26, *), let glass = glassView as? NSGlassEffectView {
+            glass.cornerRadius = view.cornerRadius
+        } else {
+            glassView?.layer?.cornerRadius = view.cornerRadius
+        }
+    }
+
+    // MARK: Hover card
+
+    private func showHover(_ event: BarEvent?, _ pill: NSRect) {
+        guard let event, let screen = panel.screen else { hover.hide(); return }
+        let line = panel.convertToScreen(view.convert(view.lineRect, to: nil))
+        hover.show(title: DayModel.truncate(event.title, 200), detail: view.timeSpan(event),
+                   pill: pill, line: line, screen: screen)
+    }
+
+    // MARK: Move and snap
+
     private func dragBegan() {
         let m = NSEvent.mouseLocation
         if settings.edge != .free, let vf = screen?.visibleFrame {
             // Detach from the edge: shrink to the free size, keeping the grabbed spot under the cursor.
-            let f = panel.frame
-            let h = freeHeight(vf)
-            let rel = (m.y - f.minY) / max(f.height, 1)
-            view.rounded = true
-            panel.hasShadow = true // set before the resize so the shadow is built from the rounded shape
-            panel.setFrame(NSRect(x: f.minX, y: m.y - rel * h, width: f.width, height: h), display: true)
+            setFrame(refit(panel.frame, height: freeHeight(vf), mouseY: m.y))
         }
         grabOffset = NSPoint(x: m.x - panel.frame.minX, y: m.y - panel.frame.minY)
     }
@@ -81,17 +160,99 @@ import AppKit
         panel.setFrameOrigin(NSPoint(x: m.x - grabOffset.x, y: m.y - grabOffset.y))
     }
 
+    /// Lands on the display under the cursor: docks to its left/right edge when close, else stays free there.
     private func dragEnded() {
-        guard let vf = screen?.visibleFrame else { return }
+        let m = NSEvent.mouseLocation
+        guard let target = NSScreen.screens.first(where: { NSMouseInRect(m, $0.frame, false) }) ?? screen else { return }
+        let vf = target.visibleFrame
         let f = panel.frame
+        settings.screenID = Self.id(of: target)
         if f.minX - vf.minX < snapDistance {
             settings.edge = .left
         } else if vf.maxX - f.maxX < snapDistance {
             settings.edge = .right
         } else {
-            settings.freeOrigin = clamp(f, to: vf).origin
+            // Re-fit to the target display's free height, keeping the grabbed spot under the cursor.
+            settings.freeOrigin = clamp(refit(f, height: freeHeight(vf), mouseY: m.y), to: vf).origin
             settings.edge = .free
         }
         layout()
     }
+
+    // MARK: Resize by dragging the inner edge
+
+    private func resizeBegan(_ side: BarView.Side) {
+        resizeStart = (NSEvent.mouseLocation.x, panel.frame, side)
+    }
+
+    private func resizeMoved() {
+        guard let start = resizeStart else { return }
+        let f = start.frame, dx = NSEvent.mouseLocation.x - start.mouseX
+        let line = f.width - 2 * BarView.margin.width + (start.side == .right ? dx : -dx)
+        let w = windowWidth(min(max(line, Settings.widthRange.lowerBound), Settings.widthRange.upperBound))
+        setFrame(NSRect(x: start.side == .right ? f.minX : f.maxX - w, y: f.minY, width: w, height: f.height))
+    }
+
+    private func resizeEnded() {
+        guard resizeStart != nil else { return }
+        resizeStart = nil
+        let f = panel.frame
+        if settings.edge == .free { settings.freeOrigin = f.origin }
+        settings.width = Double(f.width - 2 * BarView.margin.width) // persists and re-lays out
+    }
+}
+
+/// Small card next to the line with the hovered event's full title and time.
+@MainActor final class HoverPanel {
+    private let panel = floatingPanel(ignoresMouseEvents: true)
+    private let label = NSTextField(wrappingLabelWithString: "")
+    private let pad = NSSize(width: 9, height: 6)
+
+    init() {
+        let background = NSVisualEffectView()
+        background.material = .toolTip
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 6
+        background.layer?.masksToBounds = true
+        label.maximumNumberOfLines = 4
+        label.preferredMaxLayoutWidth = 240
+        background.addSubview(label)
+        panel.contentView = background
+    }
+
+    /// Shows the card beside `line`, on the side with more room, vertically centred on `pill`.
+    func show(title: String, detail: String, pill: NSRect, line: NSRect, screen: NSScreen) {
+        let text = NSMutableAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.labelColor])
+        text.append(NSAttributedString(string: "\n" + detail, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.secondaryLabelColor]))
+        label.attributedStringValue = text
+        let size = label.fittingSize
+        label.frame = NSRect(origin: NSPoint(x: pad.width, y: pad.height), size: size)
+        let card = NSSize(width: size.width + 2 * pad.width, height: size.height + 2 * pad.height)
+        let vf = screen.visibleFrame
+        let leftOfLine = line.midX > vf.midX
+        var origin = NSPoint(x: leftOfLine ? line.minX - card.width - 8 : line.maxX + 8, y: pill.midY - card.height / 2)
+        origin.y = min(max(origin.y, vf.minY + 4), vf.maxY - card.height - 4)
+        panel.setFrame(NSRect(origin: origin, size: card), display: true)
+        panel.orderFrontRegardless()
+    }
+
+    func hide() { panel.orderOut(nil) }
+}
+
+/// Borderless, transparent, non-activating panel that floats on every Space, also over full-screen apps.
+@MainActor private func floatingPanel(ignoresMouseEvents: Bool) -> NSPanel {
+    let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    panel.level = .floating
+    panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = true
+    panel.ignoresMouseEvents = ignoresMouseEvents
+    panel.hidesOnDeactivate = false
+    panel.isReleasedWhenClosed = false
+    panel.animationBehavior = .none
+    return panel
 }

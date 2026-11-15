@@ -1,35 +1,26 @@
 # Dayline
 
-Eine schlanke, native macOS-Leiste für deinen Tag, nachgebaut nach dem Vorbild von daybar.io. Sie zeigt deine heutigen Termine aus Apple Kalender in einer schmalen Leiste am Bildschirmrand, mit roter Jetzt-Linie. Auf Wunsch steht der aktuelle oder nächste Termin auch in der Menüleiste.
+A tiny native macOS day line in the spirit of [daybar.io](https://www.daybar.io). A thin, always-on-top line at the edge of your screen shows today's events from Apple Calendar as coloured pills, with a red now-line. Widen it and the pills show their titles and times. Optionally the current or next event also appears in the menu bar.
 
-## Funktionen
+## Features
 
-- **Apple Kalender (EventKit):** Alle Konten, die in Kalender.app eingerichtet sind, also iCloud, Google, Exchange usw. In den Einstellungen wählst du per Häkchen, welche Kalender gemeinsam in der Leiste erscheinen. Neu hinzugefügte Kalender sind standardmäßig an.
-- **Leiste immer im Vordergrund**, auf allen Spaces und auch über Vollbild-Apps.
-- **Position:** linker Rand, rechter Rand oder frei. Zum Verschieben die Leiste mit der Maus ziehen. Lässt du sie nahe an einem Rand los, dockt sie dort an.
-- **Ein-/Ausblenden** über das Menüleisten-Symbol oder global mit **⌃⌥⌘B**.
-- **Rote Jetzt-Linie** mit Uhrzeit, rückt jede Minute weiter.
-- **Vergangene Termine** werden grau. Der laufende Termin bekommt einen weißen Rahmen.
-- **Überschneidende Termine** stehen nebeneinander, wie in Kalender.app.
-- **Hover** über einen Termin zeigt Titel und Uhrzeit vollständig. Ein **Doppelklick** öffnet Kalender.app.
-- **Menüleiste (optional):** `Standup · noch 23 Min` während eines Termins, sonst `Mittagessen in 1 Std 5 Min`. Ignoriert werden ganztägige Termine, Termine ab 24 Stunden Länge (Kalender.app zeigt diese ebenfalls als ganztägig), abgesagte Termine und solche, die du abgelehnt hast.
-- **Tagesbereich** einstellbar, Standard 7–22 Uhr. Termine außerhalb davon und die aktuelle Uhrzeit erweitern die Leiste automatisch, die rote Linie bleibt also immer sichtbar.
-- Optional **beim Anmelden starten**.
+- **Apple Calendar (EventKit):** every account set up in Calendar.app (iCloud, Google, Exchange, …). Pick the calendars shown in *Settings › Calendar*. Calendars you add later are on by default.
+- **Thin by default:** a 22 pt line with rounded pills in each calendar's colour. Drag its inner edge to resize. From 60 pt on, pills show title and time ("ETH hours 11:45–14:15").
+- **Past events fade**, a **red now-line** with a dot moves every minute, overlapping events sit side by side.
+- **Hover** a pill for a card with the full title and time. **Double-click** opens Calendar.
+- **Move it anywhere:** drag the line, also to another display. Drop it near a screen edge to dock it there (full height), anywhere else to leave it floating.
+- **Appearance:** light grey background with adjustable opacity, optional **Liquid Glass** (macOS 26+, a blur material on older systems).
+- **Reminders** (*Settings › Reminders*): a yellow ring around an event 1–15 min before it starts or ends, and a flash of the line when an event begins or finishes. All visual, inside the line, no notifications.
+- **Hide Line** from the menu bar for 10 minutes, 1 hour, until the end of the current event, until the end of the day, or indefinitely (also **⌃⌥⌘B**).
+- **Menu bar text (optional):** `Standup · 23 min left` during an event, otherwise `Lunch in 1 h 5 min`.
+- **Day range** with editable start and end times (default 07:00–22:00). Events outside it, and the current time, widen the range so nothing is cut off.
+- **Launch at Login.**
 
-## Ressourcen
+Ignored events: all-day events, events of 24 hours or more (Calendar.app shows those as all-day too), cancelled events and events you declined.
 
-Gemessen im Demo-Modus über 60 s auf Apple Silicon: **20–26 MB Speicher-Footprint, 0,0 % CPU im Leerlauf, 0,13 s CPU-Zeit in der ersten Minute** inklusive Start, 3–4 Idle-Wakeups.
+## Build and run
 
-Darum ist Dayline so sparsam:
-
-- reines AppKit, die Leiste wird von Hand gezeichnet, kein Web-View und kein Electron
-- ein einziger Timer, der genau zur vollen Minute feuert, statt ständig zu pollen
-- Termine werden nur neu geladen, wenn sich der Kalender ändert (`EKEventStoreChanged`), ein neuer Tag beginnt, der Mac aufwacht oder sich die Zeitzone ändert
-- sind Leiste und Menüleisten-Text beide aus, läuft gar kein Timer
-
-## Bauen und starten
-
-Du brauchst nur die Xcode Command Line Tools (`xcode-select --install`), kein Xcode und keine weiteren Abhängigkeiten. Alles, was der Build erzeugt, inklusive Compiler-Cache, landet in `build/`.
+You only need the Xcode Command Line Tools (`xcode-select --install`). No Xcode, no dependencies. Everything the build produces, compiler caches included, stays in `build/`.
 
 ```bash
 ./build.sh
@@ -39,26 +30,26 @@ Du brauchst nur die Xcode Command Line Tools (`xcode-select --install`), kein Xc
 open build/Dayline.app
 ```
 
-Beim ersten Start fragt macOS nach dem Kalenderzugriff. Danach erscheint das Symbol in der Menüleiste, und über **Einstellungen…** wählst du deine Kalender aus.
+On first launch macOS asks for calendar access. Then choose your calendars via the menu bar icon › *Settings… › Calendar*.
 
-Wenn du die App dauerhaft nutzen willst, legt dieser Befehl sie nach `~/Applications`. Das ist optional:
+To keep it permanently, copy it to `~/Applications` (optional):
 
 ```bash
 ./build.sh install
 ```
 
-### Ausprobieren ohne Kalenderzugriff
+### Try it without calendar access
 
 ```bash
 build/Dayline.app/Contents/MacOS/Dayline --demo
 ```
 
-Der Demo-Modus nutzt Beispieltermine und eine eigene Einstellungs-Domain (`local.dayline.demo`). Du beendest ihn über das Menüleisten-Symbol › „Dayline beenden“.
+Demo mode uses sample events and its own settings domain (`local.dayline.demo`). Quit it from the menu bar icon.
 
-Die Leiste lässt sich auch als PNG rendern, ohne dass ein Fenster aufgeht:
+Render the line to a PNG without opening a window (size includes the 7 pt transparent margin on each side):
 
 ```bash
-build/Dayline.app/Contents/MacOS/Dayline --snapshot /tmp/bar.png --now 10:20 --hover "Standup" --size 130x900
+build/Dayline.app/Contents/MacOS/Dayline --snapshot /tmp/line.png --now 14:56 --size 214x700
 ```
 
 ### Tests
@@ -67,20 +58,147 @@ build/Dayline.app/Contents/MacOS/Dayline --snapshot /tmp/bar.png --now 10:20 --h
 ./build.sh test
 ```
 
-Assert-basierter Selbsttest der Kernlogik in `Sources/DayModel.swift`: Spaltenlayout bei Überschneidungen, sichtbarer Tagesbereich inklusive Mitternacht, Menüleisten-Text und Dauerformat.
+An assert-based self-test of the pure logic in `Sources/DayModel.swift`: column layout for overlaps, visible day range, menu bar text, durations, Hide Line end times, warning windows and start/end crossings.
 
-## Gut zu wissen
+## Architecture
 
-- **Ad-hoc-Signatur:** Der Build wird lokal ohne Developer-Zertifikat signiert. Nach einem Neu-Build kann macOS den Kalenderzugriff erneut abfragen, oder du musst ihn unter Systemeinstellungen › Datenschutz & Sicherheit › Kalender neu erlauben.
-- **Montserrat:** Ist die Schrift installiert, nutzt die Leiste sie, sonst die Systemschrift. Die Farben sind LAUNCH-Dunkelblau `#000323` und -Hellblau `#a6ddff`.
-- **Mehrere Bildschirme:** Die Leiste erscheint immer auf dem Hauptbildschirm, also dem mit der Menüleiste.
-- **Ausgelassen**, weil nicht angefragt: Termine per Drag verschieben, Erinnerungen, Meeting-Link-Popups, eigene Themes, konfigurierbarer Hotkey.
+```
+            EKEventStore ──EKEventStoreChanged──┐
+                 │                              │
+          CalendarService ──[BarEvent]──► AppDelegate ◄── minute timer, day change, wake, time zone
+                                          │   │   │
+               DayModel (pure logic) ◄────┘   │   └──► StatusController (menu bar icon, text, menu)
+                                              │
+                                        BarController ──► NSPanel ─► BarView (hand-drawn line)
+                                              │                └─► glass view (optional, behind it)
+                                              └──► HoverPanel (event card)
+          Settings (UserDefaults, ObservableObject) ◄──► SwiftUI settings tabs in an NSTabViewController
+```
 
-## Entfernen
+| File | Role |
+| --- | --- |
+| `Sources/App.swift` | Entry point, `AppDelegate`: data reload, the minute tick, reminders, Hide Line snooze, menu, settings window, `--snapshot` |
+| `Sources/DayModel.swift` | Pure logic, no AppKit: column layout, visible range, menu bar text, durations, Hide Line end, warnings, crossings |
+| `Sources/BarView.swift` | Draws the line (background, pills, text, warning rings, now-line), mouse handling (hover, move, resize), flash |
+| `Sources/BarController.swift` | The floating panel: displays, docking, drag and snap, resize, glass background; `HoverPanel` |
+| `Sources/CalendarService.swift` | EventKit: access, calendar list, filtered events |
+| `Sources/StatusController.swift` | Menu bar item and text; `ClosureMenuItem` |
+| `Sources/Settings.swift` | All preferences in UserDefaults, launch at login via `SMAppService` |
+| `Sources/SettingsView.swift` | The General, Calendar and Reminders tabs (SwiftUI forms) |
+| `Sources/HotKey.swift` | Global ⌃⌥⌘B via Carbon |
+| `Sources/DemoData.swift` | Sample events for `--demo` and `--snapshot` |
+| `Tests/SelfTest.swift` | Self-test for `DayModel` |
 
-1. Dayline beenden. War „Beim Anmelden starten“ aktiv, den Schalter vorher in den Einstellungen ausschalten.
-2. Den Projektordner und, falls installiert, `~/Applications/Dayline.app` löschen.
-3. Einstellungen entfernen:
+### Data flow
+
+1. `CalendarService` fetches timed events for today and tomorrow (tomorrow only feeds the menu bar text) from the enabled calendars and maps them to `BarEvent`.
+2. `AppDelegate.reload()` runs on launch, on `EKEventStoreChanged`, on day change, on wake and on time zone change. It stores the events and calls `refresh()`.
+3. `refresh()` runs on every reload, setting change and minute tick. It computes the warning set and start/end crossings via `DayModel`, hands everything to `BarView.update`, sets the menu bar text and re-arms the tick.
+4. `BarView` draws only on `needsDisplay`: when data, the minute, its size or the hovered event changes.
+
+### Resource use
+
+Measured for v1 in demo mode over 60 s on Apple Silicon: 20–26 MB memory footprint, 0.0 % CPU at idle, 3–4 idle wakeups. The redesign keeps the same model: one timer, hand-drawn view, no polling.
+
+## Architecture decisions
+
+Each decision has a number, a date, the context, the decision and its consequences. **New decisions are appended to the end, never rewritten.** If a decision is replaced, mark the old one *Superseded by ADR-n* and add the new one.
+
+### ADR-1 · Native AppKit instead of a web view or Electron (2026-11-15)
+- **Context:** The main requirement is "incredibly lightweight, efficient, low on resources".
+- **Decision:** A native Swift app. The line is a hand-drawn `NSView` in an `NSPanel`. SwiftUI is used only for the settings window, which is loaded only when it is opened.
+- **Consequences:** About 20 MB of memory, near-zero CPU at idle. Drawing code is manual (text fitting, wrapping) but small.
+
+### ADR-2 · Build with plain `swiftc` via `build.sh` (2026-11-15)
+- **Context:** Only the Command Line Tools are installed. SwiftPM manifests fail to link without Xcode, and Xcode projects need Xcode.
+- **Decision:** `build.sh` compiles `Sources/*.swift` with `swiftc -O`, assembles the `.app` bundle by hand and signs it ad hoc.
+- **Consequences:** No package manager, so no third-party dependencies (none are needed). Adding a file to `Sources/` is enough to include it.
+
+### ADR-3 · No SwiftUI macros, `ObservableObject` instead (2026-11-15)
+- **Context:** The Command Line Tools ship without the SwiftUI macro plugins, so `@State`, `@Observable` and similar fail to compile.
+- **Decision:** `Settings` is an `ObservableObject` with `@Published` properties. Views use `@ObservedObject` and derived `Binding`s, no `@State`.
+- **Consequences:** Slightly older SwiftUI style. State that would normally live in `@State` lives in `Settings` (for example `loginError`).
+
+### ADR-4 · Assert-based self-test for pure logic (2026-11-15)
+- **Context:** XCTest and Swift Testing aren't usable with plain `swiftc` and the Command Line Tools.
+- **Decision:** All non-UI logic lives in `DayModel` (no AppKit). `./build.sh test` compiles it with `Tests/SelfTest.swift` into a small binary that checks it with asserts.
+- **Consequences:** Logic is tested, AppKit glue is not, and is verified by `--snapshot` renders and by hand.
+
+### ADR-5 · Floating non-activating panel on all Spaces (2026-11-15)
+- **Context:** The line must stay visible above other windows, on every Space and over full-screen apps, without stealing focus.
+- **Decision:** A borderless `NSPanel` with `.nonactivatingPanel`, level `.floating` and `[.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]`. The app is an accessory app (`LSUIElement`) with no Dock icon.
+- **Consequences:** Clicking the line never activates Dayline. Mouse tracking uses `.activeAlways`.
+
+### ADR-6 · EventKit full access and event filtering (2026-11-15)
+- **Context:** The line has to show the same timed events as Calendar.app's day view.
+- **Decision:** Request full access (macOS 14 API). Fetch today and tomorrow. Skip all-day events, events of 24 h or more, cancelled events and events the user declined. The event id is `eventIdentifier@start`, because recurring occurrences share the same identifier.
+- **Consequences:** Calendar choices are stored as a set of *disabled* calendar ids, so new calendars show up by default.
+
+### ADR-7 · One minute-aligned timer, event-driven reloads (2026-11-15)
+- **Context:** The now-line and menu bar text change once a minute. Polling would waste energy.
+- **Decision:** A single one-shot timer fires at the next full minute plus 0.5 s and is re-armed on every refresh. Data is reloaded only on `EKEventStoreChanged`, day change, wake and time zone change. With both the line and the menu bar text off, no timer runs.
+- **Consequences:** It corrects itself after sleep. Reminders and flashes also run on this tick (see ADR-14).
+
+### ADR-8 · Carbon hotkey, `SMAppService` login item (2026-11-15)
+- **Context:** A global shortcut usually needs Accessibility permission. Login items have a modern API.
+- **Decision:** ⌃⌥⌘B uses `RegisterEventHotKey`, which needs no permission. Launch at login uses `SMAppService.mainApp`, and its state is read from the system rather than stored.
+- **Consequences:** The hotkey is fixed for now. The login item shows up under System Settings › General › Login Items.
+
+### ADR-9 · Leave no trace outside the project (2026-11-15)
+- **Context:** The user is building a consistent, reproducible macOS setup. Building Dayline must not change global state.
+- **Decision:** No global installs. The compiler module cache goes to `build/ModuleCache` and is deleted after each build. `install` is opt-in. Demo runs use their own defaults domain.
+- **Consequences:** Builds are a bit slower (cold module cache). Uninstall steps are documented below.
+
+### ADR-10 · daybar look: thin pills, text from 60 pt, neutral colours (2026-11-15, replaces the v1 navy column with hour labels)
+- **Context:** After trying v1, the user asked for daybar's look: a very thin line, pills only, titles appearing when it is widened, no hour labels, a light grey background. Asked how this fits the LAUNCH brand colours, the user chose fully neutral system styling.
+- **Decision:** The default width is 22 pt. Below `Settings.textWidth` (60 pt), events are capsules. From 60 pt on, they are rounded rectangles with title and time on one line when they fit, the title wrapped and the time below it when the event is tall enough, otherwise a truncated title plus time. Past events use the calendar colour at 30 % alpha. Background: `white 0.93` at the user's opacity, system font.
+- **Consequences:** Without a hover card the thin line gives no titles (see ADR-13). The width is stored in a new key, `barWidth`, so v1's wider setting doesn't carry over.
+
+### ADR-11 · Transparent margin for the now-dot and the resize grab zone (2026-11-15)
+- **Context:** daybar's now-dot sticks out of the line, and a 22 pt line leaves no room for a resize handle inside it.
+- **Decision:** The panel is 7 pt wider than the line on each side and 4 pt taller at top and bottom, and transparent there. The dot sits on the inner edge (the left one unless the line is docked left). Only the inner edge resizes when docked, both edges when floating. The grab zone is the margin plus 4 pt inside the line. `ignoresMouseEvents = false` is set explicitly so that the transparent pixels take clicks.
+- **Consequences:** A 7 pt strip beside the line doesn't pass clicks through to windows below. Docked lines sit 7 pt from the screen edge, as in daybar.
+
+### ADR-12 · Multiple displays: the display is stored by its UUID (2026-11-15)
+- **Context:** The line has to be movable to and dockable on any display, and come back there after a restart.
+- **Decision:** Dragging moves the panel freely across displays. On drop, the display under the cursor becomes the line's display, stored as its `CGDisplayCreateUUIDFromDisplayID` string. Docking snaps within 40 pt of that display's left or right edge. If the display is missing, the line falls back to the main display.
+- **Consequences:** The free position is stored in global coordinates and clamped to the chosen display's visible frame.
+
+### ADR-13 · Hover card as a separate panel (2026-11-15)
+- **Context:** v1 drew the hover card inside the line, which doesn't fit in a 22 pt line.
+- **Decision:** `HoverPanel` is a small borderless panel that ignores the mouse and uses the system tooltip material. It appears next to the line, on the side with more room, centred on the pill.
+- **Consequences:** It works at every width. It is one more window, created once and reused.
+
+### ADR-14 · Reminders are visual and run on the minute tick (2026-11-15)
+- **Context:** The user wanted daybar's event warnings and start/end animations, inside the line only, without notifications.
+- **Decision:** `DayModel.warnings` returns the events in their warning window, which get a yellow ring around the pill. `DayModel.crossings(from: lastTick, to: now)` finds events that began or ended since the last refresh, and the line flashes once in the event's colour (a Core Animation opacity pulse). The lookback is capped at 90 s, so waking from sleep doesn't replay old events.
+- **Consequences:** No extra timers or permissions. Warnings start on minute boundaries, which matches events that start on full minutes.
+
+### ADR-15 · Liquid Glass behind the hand-drawn line (2026-11-15)
+- **Context:** The user wanted a Liquid Glass option with adjustable transparency, and the app must still run on macOS 14.
+- **Decision:** When enabled, an `NSGlassEffectView` (macOS 26+, otherwise an `NSVisualEffectView` blur) sits behind `BarView`, sized to the line and matching its corner radius. `BarView` paints its grey background over it at the chosen opacity, so the slider controls how much glass shows through.
+- **Consequences:** `--snapshot` can't render the glass, which needs the window server.
+
+### ADR-16 · Hide Line snooze lives in memory (2026-11-15)
+- **Context:** "Hide Line" hides the line for a short while.
+- **Decision:** `hiddenUntil` comes from `DayModel.hideUntil` and isn't persisted. A one-shot timer ends it, and `refresh()` also checks it, because timers pause during sleep. "Indefinitely" and ⌃⌥⌘B use the persisted `barVisible` instead, and showing the line again also ends a snooze.
+- **Consequences:** Quitting Dayline ends a snooze, which is intended for a short-term hide.
+
+### ADR-17 · Settings as toolbar tabs hosting SwiftUI forms (2026-11-15)
+- **Context:** The settings grew (calendars, line, appearance, reminders) and should look like standard macOS settings.
+- **Decision:** An `NSTabViewController` with `.toolbar` style and three tabs, each an `NSHostingController` with a grouped SwiftUI `Form`. It is rebuilt each time the window opens (so the calendar list is fresh), and the selected tab is kept.
+- **Consequences:** The day range is stored in minutes (`startMinute`, `endMinute`, where 1440 means midnight) for the stepper time fields. v1's `startHour` and `endHour` aren't migrated.
+
+## Good to know
+
+- **Ad-hoc signing:** After a rebuild, macOS may ask for calendar access again, or you re-allow it in System Settings › Privacy & Security › Calendars.
+- **Left out** for now: rescheduling events by dragging, Apple Reminders, meeting links, a configurable hotkey, dark-mode styling of the line.
+
+## Uninstall
+
+1. Turn off *Launch at Login* in Settings, then quit Dayline.
+2. Delete the project folder and, if installed, `~/Applications/Dayline.app`.
+3. Remove the settings:
 
 ```bash
 defaults delete local.dayline
@@ -90,21 +208,8 @@ defaults delete local.dayline
 defaults delete local.dayline.demo
 ```
 
-4. Den Kalenderzugriff zurücksetzen:
+4. Reset calendar access:
 
 ```bash
 tccutil reset Calendar local.dayline
 ```
-
-## Aufbau
-
-| Datei | Aufgabe |
-| --- | --- |
-| `Sources/App.swift` | Einstieg, AppDelegate, Minuten-Timer, Menü, Einstellungsfenster, `--snapshot` |
-| `Sources/DayModel.swift` | Reine Logik: Spaltenlayout, Tagesbereich, Menüleisten-Text (getestet) |
-| `Sources/BarView.swift` | Zeichnet die Leiste (Stundenraster, Termine, Jetzt-Linie, Hover-Karte), Maus |
-| `Sources/BarController.swift` | Schwebendes Panel, Andocken links/rechts/frei, Ziehen und Einrasten |
-| `Sources/CalendarService.swift` | EventKit: Zugriff, Kalenderliste, Termine |
-| `Sources/StatusController.swift` | Menüleisten-Symbol und -Text |
-| `Sources/Settings.swift`, `SettingsView.swift` | Einstellungen (UserDefaults) und SwiftUI-Fenster |
-| `Sources/HotKey.swift` | Globaler Hotkey über Carbon, ohne Bedienungshilfen-Berechtigung |

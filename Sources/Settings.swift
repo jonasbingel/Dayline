@@ -9,17 +9,33 @@ import ServiceManagement
     private let defaults: UserDefaults
     var onChange: (() -> Void)?
 
-    @Published var edge: Edge { didSet { defaults.set(edge.rawValue, forKey: "edge"); onChange?() } }
-    @Published var width: Double { didSet { defaults.set(width, forKey: "width"); onChange?() } }
-    @Published var startHour: Int { didSet { defaults.set(startHour, forKey: "startHour"); onChange?() } }
-    @Published var endHour: Int { didSet { defaults.set(endHour, forKey: "endHour"); onChange?() } }
-    @Published var barVisible: Bool { didSet { defaults.set(barVisible, forKey: "barVisible"); onChange?() } }
-    @Published var showStatusText: Bool { didSet { defaults.set(showStatusText, forKey: "showStatusText"); onChange?() } }
+    // Line
+    @Published var barVisible: Bool { didSet { save(barVisible, "barVisible") } }
+    @Published var edge: Edge { didSet { save(edge.rawValue, "edge") } }
+    @Published var width: Double { didSet { save(width, "barWidth") } }
+    /// Minutes after midnight; 1440 is the end of the day.
+    @Published var startMinute: Int { didSet { save(startMinute, "startMinute") } }
+    @Published var endMinute: Int { didSet { save(endMinute, "endMinute") } }
+    @Published var glass: Bool { didSet { save(glass, "glass") } }
+    @Published var opacity: Double { didSet { save(opacity, "opacity") } }
+    @Published var showStatusText: Bool { didSet { save(showStatusText, "showStatusText") } }
     /// Stored as the hidden set, so calendars added later show up by default.
-    @Published var disabledCalendars: Set<String> {
-        didSet { defaults.set(Array(disabledCalendars), forKey: "disabledCalendars"); onChange?() }
+    @Published var disabledCalendars: Set<String> { didSet { save(Array(disabledCalendars), "disabledCalendars") } }
+
+    // Reminders
+    @Published var warnStart: Bool { didSet { save(warnStart, "warnStart") } }
+    @Published var warnStartMinutes: Int { didSet { save(warnStartMinutes, "warnStartMinutes") } }
+    @Published var warnEnd: Bool { didSet { save(warnEnd, "warnEnd") } }
+    @Published var warnEndMinutes: Int { didSet { save(warnEndMinutes, "warnEndMinutes") } }
+    @Published var flashStart: Bool { didSet { save(flashStart, "flashStart") } }
+    @Published var flashEnd: Bool { didSet { save(flashEnd, "flashEnd") } }
+
+    /// Display the line lives on (CGDisplay UUID). Nil or unplugged means the main screen.
+    var screenID: String? {
+        get { defaults.string(forKey: "screenID") }
+        set { defaults.set(newValue, forKey: "screenID") }
     }
-    /// Bottom-left corner of the bar in free mode.
+    /// Bottom-left corner of the line in free mode, in global screen coordinates.
     var freeOrigin: NSPoint? {
         get { defaults.string(forKey: "freeOrigin").map { NSPointFromString($0) } }
         set { defaults.set(newValue.map { NSStringFromPoint($0) }, forKey: "freeOrigin") }
@@ -40,21 +56,39 @@ import ServiceManagement
     }
     @Published var loginError: String?
 
-    static let widthRange: ClosedRange<Double> = 80...260
+    static let widthRange: ClosedRange<Double> = 16...320
+    /// From this width on, events show their title and time; below it they are plain pills.
+    static let textWidth: Double = 60
+    static let warnChoices = [1, 2, 5, 10, 15]
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         defaults.register(defaults: [
-            "edge": Edge.right.rawValue, "width": 130.0, "startHour": 7, "endHour": 22,
-            "barVisible": true, "showStatusText": true,
+            "barVisible": true, "edge": Edge.right.rawValue, "barWidth": 22.0,
+            "startMinute": 7 * 60, "endMinute": 22 * 60, "glass": false, "opacity": 0.85, "showStatusText": true,
+            "warnStart": true, "warnStartMinutes": 5, "warnEnd": true, "warnEndMinutes": 5,
+            "flashStart": true, "flashEnd": true,
         ])
-        edge = Edge(rawValue: defaults.string(forKey: "edge") ?? "") ?? .right
-        width = min(max(defaults.double(forKey: "width"), Self.widthRange.lowerBound), Self.widthRange.upperBound)
-        let start = min(max(defaults.integer(forKey: "startHour"), 0), 23)
-        startHour = start
-        endHour = min(max(defaults.integer(forKey: "endHour"), start + 1), 24)
+        func clamp<T: Comparable>(_ v: T, _ r: ClosedRange<T>) -> T { min(max(v, r.lowerBound), r.upperBound) }
         barVisible = defaults.bool(forKey: "barVisible")
+        edge = Edge(rawValue: defaults.string(forKey: "edge") ?? "") ?? .right
+        width = clamp(defaults.double(forKey: "barWidth"), Self.widthRange)
+        startMinute = clamp(defaults.integer(forKey: "startMinute"), 0...1439)
+        endMinute = clamp(defaults.integer(forKey: "endMinute"), 1...1440)
+        glass = defaults.bool(forKey: "glass")
+        opacity = clamp(defaults.double(forKey: "opacity"), 0...1)
         showStatusText = defaults.bool(forKey: "showStatusText")
         disabledCalendars = Set(defaults.stringArray(forKey: "disabledCalendars") ?? [])
+        warnStart = defaults.bool(forKey: "warnStart")
+        warnStartMinutes = clamp(defaults.integer(forKey: "warnStartMinutes"), 1...60)
+        warnEnd = defaults.bool(forKey: "warnEnd")
+        warnEndMinutes = clamp(defaults.integer(forKey: "warnEndMinutes"), 1...60)
+        flashStart = defaults.bool(forKey: "flashStart")
+        flashEnd = defaults.bool(forKey: "flashEnd")
+    }
+
+    private func save(_ value: Any, _ key: String) {
+        defaults.set(value, forKey: key)
+        onChange?()
     }
 }

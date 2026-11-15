@@ -25,6 +25,11 @@ import SwiftUI
     private var settingsWindow: NSWindow?
     private var hotKey: HotKey?
     private var timer: Timer?
+    private var snoozeTimer: Timer?
+    /// End of a "Hide Line" snooze.
+    private var hiddenUntil: Date?
+    /// Last refresh, so the start/end flash fires once per event crossing.
+    private var lastTick = Date()
     private var events: [BarEvent] = []
     private var loadedDisabled: Set<String> = []
     private var loadedAccess = false
@@ -55,7 +60,7 @@ import SwiftUI
         }
 
         hotKey = HotKey(keyCode: kVK_ANSI_B, modifiers: controlKey | optionKey | cmdKey) { [weak self] in
-            DispatchQueue.main.async { self?.settings.barVisible.toggle() }
+            DispatchQueue.main.async { self?.toggleLine() }
         }
 
         bar.layout()
@@ -82,11 +87,52 @@ import SwiftUI
         // Access granted (or revoked) later in System Settings: macOS doesn't relaunch us, so pick it up here.
         if !demo, calendar.hasAccess != loadedAccess { reload(); return }
         let now = Date()
-        if settings.barVisible {
-            bar.view.update(events: events, now: now, startHour: settings.startHour, endHour: settings.endHour)
+        // Timers pause during sleep, so a snooze that ran out meanwhile ends here.
+        if let until = hiddenUntil, now >= until { snooze(until: nil); return }
+        if bar.isShown {
+            let warned = DayModel.warnings(
+                now: now, events: events,
+                beforeStart: settings.warnStart ? TimeInterval(settings.warnStartMinutes * 60) : nil,
+                beforeEnd: settings.warnEnd ? TimeInterval(settings.warnEndMinutes * 60) : nil)
+            bar.view.update(events: events, now: now, startMinute: settings.startMinute, endMinute: settings.endMinute, warned: warned)
+            // At most 90 s back, so waking from sleep doesn't flash for events that passed long ago.
+            let crossed = DayModel.crossings(events: events, from: max(lastTick, now.addingTimeInterval(-90)), to: now)
+            if settings.flashStart, let e = crossed.started.first {
+                bar.view.flash(e.color)
+            } else if settings.flashEnd, let e = crossed.ended.first {
+                bar.view.flash(e.color)
+            }
         }
+        lastTick = now
         status.setText(settings.showStatusText ? DayModel.statusText(now: now, events: events) : nil)
         scheduleTick()
+    }
+
+    /// Hides the line until `until`, or shows it again for nil.
+    private func snooze(until: Date?) {
+        snoozeTimer?.invalidate()
+        snoozeTimer = nil
+        hiddenUntil = until
+        if let until {
+            let t = Timer(fire: until, interval: 0, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.snooze(until: nil) }
+            }
+            RunLoop.main.add(t, forMode: .common)
+            snoozeTimer = t
+        }
+        bar.snoozed = until != nil
+        bar.layout()
+        refresh()
+    }
+
+    /// ⌃⌥⌘B and the menu: hide indefinitely, or show again (also ending a snooze).
+    private func toggleLine() {
+        if bar.isShown {
+            settings.barVisible = false
+        } else {
+            if hiddenUntil != nil { snooze(until: nil) }
+            settings.barVisible = true
+        }
     }
 
     /// One-shot timer at the next full minute (+0.5 s). Re-armed on every refresh, so it self-corrects after sleep.
@@ -105,6 +151,8 @@ import SwiftUI
     }
 
     private func settingsChanged() {
+        // "Show line" switched off in Settings during a snooze: end the snooze, so switching it on shows the line.
+        if !settings.barVisible, hiddenUntil != nil { snooze(until: nil); return }
         bar.layout()
         if settings.disabledCalendars != loadedDisabled { reload() } else { refresh() }
     }
@@ -112,8 +160,11 @@ import SwiftUI
     // MARK: Menu
 
     private func buildMenu(_ menu: NSMenu) {
+        func toggleLineItem(_ title: String) -> NSMenuItem {
+            ClosureMenuItem(title, key: "b", modifiers: [.control, .option, .command]) { [weak self] in self?.toggleLine() }
+        }
         if !demo && !calendar.hasAccess {
-            menu.addItem(ClosureMenuItem("Kalenderzugriff erlauben…") { [weak self] in
+            menu.addItem(ClosureMenuItem("Allow Calendar Access…") { [weak self] in
                 guard let self else { return }
                 if self.calendar.status == .notDetermined {
                     self.calendar.requestAccess { [weak self] _ in self?.reload() }
@@ -123,43 +174,74 @@ import SwiftUI
             })
             menu.addItem(.separator())
         }
-        menu.addItem(ClosureMenuItem(settings.barVisible ? "Leiste ausblenden" : "Leiste einblenden",
-                                     key: "b", modifiers: [.control, .option, .command]) { [weak self] in
-            self?.settings.barVisible.toggle()
-        })
+        if bar.isShown {
+            let hide = NSMenuItem(title: "Hide Line", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            let now = Date()
+            for (option, title) in [(DayModel.HideOption.tenMinutes, "10 Minutes"), (.oneHour, "1 Hour"),
+                                    (.endOfEvent, "Until End of Event"), (.endOfDay, "Until End of Day")] {
+                if let until = DayModel.hideUntil(option, now: now, events: events) {
+                    sub.addItem(ClosureMenuItem(title) { [weak self] in self?.snooze(until: until) })
+                } else {
+                    sub.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: "")) // no action: shown disabled
+                }
+            }
+            sub.addItem(.separator())
+            sub.addItem(toggleLineItem("Indefinitely"))
+            hide.submenu = sub
+            menu.addItem(hide)
+        } else {
+            menu.addItem(toggleLineItem("Show Line"))
+            if let until = hiddenUntil {
+                let f = DateFormatter()
+                f.timeStyle = .short
+                f.dateStyle = Calendar.current.isDateInToday(until) ? .none : .short
+                menu.addItem(NSMenuItem(title: "Hidden until \(f.string(from: until))", action: nil, keyEquivalent: ""))
+            }
+        }
         let position = NSMenuItem(title: "Position", action: nil, keyEquivalent: "")
         let sub = NSMenu()
-        for (edge, title) in [(Settings.Edge.left, "Linker Rand"), (.right, "Rechter Rand"), (.free, "Frei")] {
+        for (edge, title) in [(Settings.Edge.left, "Left Edge"), (.right, "Right Edge"), (.free, "Free")] {
             sub.addItem(ClosureMenuItem(title, checked: settings.edge == edge) { [weak self] in
                 self?.settings.edge = edge
-                self?.settings.barVisible = true
+                if self?.bar.isShown == false { self?.toggleLine() }
             })
         }
         position.submenu = sub
         menu.addItem(position)
-        menu.addItem(ClosureMenuItem("Termin in der Menüleiste anzeigen", checked: settings.showStatusText) { [weak self] in
+        menu.addItem(ClosureMenuItem("Show Event in Menu Bar", checked: settings.showStatusText) { [weak self] in
             self?.settings.showStatusText.toggle()
         })
         menu.addItem(.separator())
-        menu.addItem(ClosureMenuItem("Kalender öffnen") {
+        menu.addItem(ClosureMenuItem("Open Calendar") {
             NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
         })
-        menu.addItem(ClosureMenuItem("Einstellungen…", key: ",") { [weak self] in self?.showSettings() })
+        menu.addItem(ClosureMenuItem("Settings…", key: ",") { [weak self] in self?.showSettings() })
         menu.addItem(.separator())
-        menu.addItem(ClosureMenuItem("Dayline beenden", key: "q") { NSApp.terminate(nil) })
+        menu.addItem(ClosureMenuItem("Quit Dayline", key: "q") { NSApp.terminate(nil) })
     }
 
     private func showSettings() {
         let infos = calendar.calendars().map {
-            CalendarInfo(id: $0.calendarIdentifier, title: $0.title, source: $0.source?.title ?? "Andere",
+            CalendarInfo(id: $0.calendarIdentifier, title: $0.title, source: $0.source?.title ?? "Other",
                          color: Color(nsColor: $0.color ?? .systemBlue))
         }
-        let root = SettingsView(settings: settings, calendars: infos, hasAccess: demo || calendar.hasAccess)
+        let tabs = NSTabViewController()
+        tabs.tabStyle = .toolbar
+        func tab(_ title: String, _ symbol: String, _ view: some View) {
+            let item = NSTabViewItem(viewController: NSHostingController(rootView: view))
+            item.label = title
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            tabs.addTabViewItem(item)
+        }
+        tab("General", "gearshape", GeneralSettingsView(settings: settings))
+        tab("Calendar", "calendar", CalendarSettingsView(settings: settings, calendars: infos, hasAccess: demo || calendar.hasAccess))
+        tab("Reminders", "bell", RemindersSettingsView(settings: settings))
         if let window = settingsWindow {
-            window.contentViewController = NSHostingController(rootView: root)
+            tabs.selectedTabViewItemIndex = (window.contentViewController as? NSTabViewController)?.selectedTabViewItemIndex ?? 0
+            window.contentViewController = tabs
         } else {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: root))
-            window.title = "Dayline-Einstellungen"
+            let window = NSWindow(contentViewController: tabs)
             window.styleMask = [.titled, .closable]
             window.collectionBehavior = .moveToActiveSpace
             window.isReleasedWhenClosed = false
@@ -171,7 +253,8 @@ import SwiftUI
     }
 }
 
-/// `Dayline --snapshot out.png [--now HH:MM] [--hover Title] [--size WxH] [--rounded]` renders the bar with demo data to a PNG.
+/// `Dayline --snapshot out.png [--now HH:MM] [--size WxH]` renders the line with demo data to a PNG.
+/// The size includes the transparent margin. Liquid Glass and the hover card are separate windows and not part of it.
 enum Snapshot {
     @MainActor static func run(path: String, args: [String]) -> Int32 {
         func value(_ flag: String) -> String? {
@@ -182,15 +265,14 @@ enum Snapshot {
         if let hm = value("--now")?.split(separator: ":").compactMap({ Int($0) }), hm.count == 2 {
             now = cal.date(bySettingHour: hm[0], minute: hm[1], second: 0, of: now) ?? now
         }
-        var size = NSSize(width: 130, height: 900)
+        var size = NSSize(width: 36, height: 900)
         if let wh = value("--size")?.split(separator: "x").compactMap({ Double($0) }), wh.count == 2 {
             size = NSSize(width: wh[0], height: wh[1])
         }
         let events = DemoData.events(for: now)
         let view = BarView(frame: NSRect(origin: .zero, size: size))
-        view.rounded = args.contains("--rounded")
-        view.update(events: events, now: now, startHour: 7, endHour: 22)
-        if let title = value("--hover") { view.hover(title: title) }
+        view.update(events: events, now: now, startMinute: 7 * 60, endMinute: 22 * 60,
+                    warned: DayModel.warnings(now: now, events: events, beforeStart: 300, beforeEnd: 300))
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return 1 }
         view.cacheDisplay(in: view.bounds, to: rep)
         guard let png = rep.representation(using: .png, properties: [:]) else { return 1 }
