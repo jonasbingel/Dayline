@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>Dayline</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.dayline</string>
+	<key>CFBundleName</key>
+	<string>Dayline</string>
+	<key>CFBundleDisplayName</key>
+	<string>Dayline</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Dayline zeigt deine heutigen Termine in einer Leiste am Bildschirmrand und optional in der Menüleiste an. Die Daten verlassen deinen Mac nicht.</string>
+</dict>
+</plist>

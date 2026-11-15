@@ -1,0 +1,34 @@
+#!/bin/bash
+# Builds Dayline.app with plain swiftc (works with the Command Line Tools, no Xcode needed).
+#   ./build.sh           build build/Dayline.app
+#   ./build.sh test      run the self-tests
+#   ./build.sh install   build and copy to ~/Applications
+set -euo pipefail
+cd "$(dirname "$0")"
+# Keep compiler caches inside the project so nothing is written elsewhere, and drop them afterwards (~250 MB).
+CACHE="-module-cache-path build/ModuleCache"
+trap 'rm -rf build/ModuleCache' EXIT
+
+if [[ "${1:-}" == "test" ]]; then
+  mkdir -p build
+  swiftc $CACHE -swift-version 5 -parse-as-library Sources/DayModel.swift Tests/SelfTest.swift -o build/selftest
+  build/selftest
+  exit
+fi
+
+APP=build/Dayline.app
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS"
+swiftc $CACHE -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+  Sources/*.swift -o "$APP/Contents/MacOS/Dayline"
+cp Resources/Info.plist "$APP/Contents/Info.plist"
+codesign --force --sign - "$APP" >/dev/null
+echo "Built $APP"
+
+if [[ "${1:-}" == "install" ]]; then
+  pkill -x Dayline 2>/dev/null || true
+  mkdir -p ~/Applications
+  rm -rf ~/Applications/Dayline.app
+  cp -R "$APP" ~/Applications/
+  echo "Installed ~/Applications/Dayline.app"
+fi
