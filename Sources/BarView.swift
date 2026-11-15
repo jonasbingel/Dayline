@@ -4,14 +4,16 @@ import AppKit
 /// Narrow, events are plain pills; from `Settings.textWidth` on they show title and time.
 /// It only redraws when data, time (once a minute), size or the hovered event changes.
 @MainActor final class BarView: NSView {
-    enum Side { case left, right }
+    enum Side { case left, right, top, bottom }
 
     /// Transparent margin around the line: room for the now-dot and the resize grab zone.
     static let margin = NSSize(width: 7, height: 4)
 
     var dotSide = Side.left { didSet { needsDisplay = true } }
-    var resizableSides: Set<Side> = [.left]
+    var resizableSides: Set<Side> = [.left, .top, .bottom]
     var opacity: CGFloat = 0.85 { didSet { needsDisplay = true } }
+    /// With Liquid Glass the pills turn translucent too, following `opacity`.
+    var glass = false { didSet { needsDisplay = true } }
 
     var onDragBegan: (() -> Void)?
     var onDragMoved: (() -> Void)?
@@ -143,7 +145,9 @@ import AppKit
         let base = NSColor(cgColor: p.event.color)?.usingColorSpace(.sRGB) ?? NSColor(srgbRed: 0, green: 0.48, blue: 1, alpha: 1)
         let radius = showsText ? min(6, r.height / 2) : min(r.width, r.height) / 2
         let path = NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius)
-        base.withAlphaComponent(past ? 0.3 : 0.9).setFill()
+        // Pills with text keep at least 0.8, so white titles stay readable on the light glass.
+        let alpha = glass ? max(0.5 + 0.4 * opacity, showsText ? 0.8 : 0) : 0.9
+        base.withAlphaComponent(past ? alpha / 3 : alpha).setFill()
         path.fill()
         if warned.contains(p.event.id) {
             // Outside the pill, so it also shows on yellow calendars.
@@ -236,10 +240,26 @@ import AppKit
         0.299 * c.redComponent + 0.587 * c.greenComponent + 0.114 * c.blueComponent
     }
 
-    // MARK: Mouse: hover, drag to move, drag the inner edge to resize, double-click opens Calendar
+    // MARK: Mouse: hover, drag to move, drag an edge to resize, double-click opens Calendar
+
+    /// AppKit ignores cursor changes from background apps, and Dayline always is one (accessory app, non-activating panel).
+    /// shortcut: private SkyLight connection property, looked up at runtime so it is a no-op if it ever disappears;
+    /// no public API lets a background app set the cursor. Upgrade if Apple adds one.
+    static func allowCursorChangesInBackground() {
+        typealias DefaultConnection = @convention(c) () -> Int32
+        typealias SetProperty = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
+        let anyImage = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
+        guard let connection = dlsym(anyImage, "_CGSDefaultConnection"),
+              let setProperty = dlsym(anyImage, "CGSSetConnectionProperty") else { return }
+        let cid = unsafeBitCast(connection, to: DefaultConnection.self)()
+        _ = unsafeBitCast(setProperty, to: SetProperty.self)(cid, cid, "SetsCursorInBackground" as CFString, kCFBooleanTrue)
+    }
 
     private func resizeSide(at point: NSPoint) -> Side? {
         let grab: CGFloat = 4
+        // The ends first, so the rounded caps of a thin line still resize its height. Flipped: minY is the top.
+        if resizableSides.contains(.top), point.y < lineRect.minY + grab { return .top }
+        if resizableSides.contains(.bottom), point.y > lineRect.maxY - grab { return .bottom }
         if resizableSides.contains(.left), point.x < lineRect.minX + grab { return .left }
         if resizableSides.contains(.right), point.x > lineRect.maxX - grab { return .right }
         return nil
@@ -255,8 +275,8 @@ import AppKit
     override func mouseMoved(with event: NSEvent) {
         guard case .idle = mouse else { return }
         let point = convert(event.locationInWindow, from: nil)
-        if resizeSide(at: point) != nil {
-            NSCursor.resizeLeftRight.set()
+        if let side = resizeSide(at: point) {
+            (side == .top || side == .bottom ? NSCursor.resizeUpDown : NSCursor.resizeLeftRight).set()
             clearHover()
             return
         }

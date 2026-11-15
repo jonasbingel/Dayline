@@ -201,7 +201,7 @@ import SwiftUI
         }
         let position = NSMenuItem(title: "Position", action: nil, keyEquivalent: "")
         let sub = NSMenu()
-        for (edge, title) in [(Settings.Edge.left, "Left Edge"), (.right, "Right Edge"), (.free, "Free")] {
+        for (edge, title) in [(Edge.left, "Left Edge"), (.right, "Right Edge"), (.free, "Free")] {
             sub.addItem(ClosureMenuItem(title, checked: settings.edge == edge) { [weak self] in
                 self?.settings.edge = edge
                 if self?.bar.isShown == false { self?.toggleLine() }
@@ -226,27 +226,11 @@ import SwiftUI
             CalendarInfo(id: $0.calendarIdentifier, title: $0.title, source: $0.source?.title ?? "Other",
                          color: Color(nsColor: $0.color ?? .systemBlue))
         }
-        let tabs = NSTabViewController()
-        tabs.tabStyle = .toolbar
-        func tab(_ title: String, _ symbol: String, _ view: some View) {
-            let item = NSTabViewItem(viewController: NSHostingController(rootView: view))
-            item.label = title
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-            tabs.addTabViewItem(item)
-        }
-        tab("General", "gearshape", GeneralSettingsView(settings: settings))
-        tab("Calendar", "calendar", CalendarSettingsView(settings: settings, calendars: infos, hasAccess: demo || calendar.hasAccess))
-        tab("Reminders", "bell", RemindersSettingsView(settings: settings))
+        let tabs = SettingsWindow.tabs(settings: settings, calendars: infos, hasAccess: demo || calendar.hasAccess)
         if let window = settingsWindow {
-            tabs.selectedTabViewItemIndex = (window.contentViewController as? NSTabViewController)?.selectedTabViewItemIndex ?? 0
-            window.contentViewController = tabs
+            SettingsWindow.reload(window, with: tabs)
         } else {
-            let window = NSWindow(contentViewController: tabs)
-            window.styleMask = [.titled, .closable]
-            window.collectionBehavior = .moveToActiveSpace
-            window.isReleasedWhenClosed = false
-            window.center()
-            settingsWindow = window
+            settingsWindow = SettingsWindow.make(tabs)
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)

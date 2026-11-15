@@ -1,7 +1,7 @@
 import AppKit
 
 /// Owns the floating panel: docks it to the left/right edge of a display or places it freely,
-/// and handles moving (also to another display), snapping, resizing, the glass background and the hover card.
+/// and handles moving (also to another display), snapping, resizing (width and height), the glass background and the hover card.
 @MainActor final class BarController {
     let view = BarView()
     /// Hidden for a while via "Hide Line"; the app delegate sets it and calls `layout()`.
@@ -14,13 +14,14 @@ import AppKit
     private let hover = HoverPanel()
     private let settings: Settings
     private var grabOffset = NSPoint.zero
-    private var resizeStart: (mouseX: CGFloat, frame: NSRect, side: BarView.Side)?
+    private var resizeStart: (mouse: NSPoint, frame: NSRect, side: BarView.Side)?
     private let snapDistance: CGFloat = 40
 
     init(settings: Settings) {
         self.settings = settings
         // Explicitly false: the transparent margin (resize grab zone) must take clicks too.
         panel = floatingPanel(ignoresMouseEvents: false)
+        BarView.allowCursorChangesInBackground()
         view.frame = root.bounds
         view.autoresizingMask = [.width, .height]
         root.addSubview(view)
@@ -50,39 +51,27 @@ import AppKit
 
     // MARK: Layout
 
-    /// Applies visibility, display, edge, width and background from the settings.
+    /// Applies visibility, display, edge, size and background from the settings.
     func layout() {
         guard isShown, let vf = screen?.visibleFrame else {
             view.clearHover() // an ordered-out window gets no mouseExited
             panel.orderOut(nil)
             return
         }
-        let w = windowWidth(CGFloat(settings.width))
-        let frame: NSRect
-        switch settings.edge {
-        case .left: frame = NSRect(x: vf.minX, y: vf.minY, width: w, height: vf.height)
-        case .right: frame = NSRect(x: vf.maxX - w, y: vf.minY, width: w, height: vf.height)
-        case .free:
-            let h = freeHeight(vf)
-            // Default off-centre, so it doesn't cover the (centred) settings window.
-            // A free position saved on another display doesn't count here.
-            let origin = settings.freeOrigin.flatMap { vf.contains($0) ? $0 : nil }
-                ?? NSPoint(x: vf.maxX - w - snapDistance * 2, y: vf.midY - h / 2)
-            frame = clamp(NSRect(origin: origin, size: NSSize(width: w, height: h)), to: vf)
-        }
+        let size = NSSize(width: CGFloat(settings.width) + 2 * margin.width, height: CGFloat(settings.height) + 2 * margin.height)
         view.dotSide = settings.edge == .left ? .right : .left
         view.resizableSides = switch settings.edge {
-        case .left: [.right]
-        case .right: [.left]
-        case .free: [.left, .right]
+        case .left: [.right, .top, .bottom]
+        case .right: [.left, .top, .bottom]
+        case .free: [.left, .right, .top, .bottom]
         }
         view.opacity = settings.opacity
-        setFrame(frame)
+        view.glass = settings.glass
+        setFrame(DayModel.frame(edge: settings.edge, size: size, origin: settings.origin, in: vf))
         panel.orderFrontRegardless()
     }
 
-    private func windowWidth(_ lineWidth: CGFloat) -> CGFloat { lineWidth + 2 * BarView.margin.width }
-    private func freeHeight(_ vf: NSRect) -> CGFloat { (vf.height * 0.7).rounded() }
+    private var margin: NSSize { BarView.margin }
 
     private func clamp(_ r: NSRect, to vf: NSRect) -> NSRect {
         var r = r
@@ -148,10 +137,6 @@ import AppKit
 
     private func dragBegan() {
         let m = NSEvent.mouseLocation
-        if settings.edge != .free, let vf = screen?.visibleFrame {
-            // Detach from the edge: shrink to the free size, keeping the grabbed spot under the cursor.
-            setFrame(refit(panel.frame, height: freeHeight(vf), mouseY: m.y))
-        }
         grabOffset = NSPoint(x: m.x - panel.frame.minX, y: m.y - panel.frame.minY)
     }
 
@@ -167,38 +152,56 @@ import AppKit
         let vf = target.visibleFrame
         let f = panel.frame
         settings.screenID = Self.id(of: target)
+        // A display lower than the line: shrink it to fit, keeping the grabbed spot under the cursor.
+        settings.origin = clamp(refit(f, height: min(f.height, vf.height), mouseY: m.y), to: vf).origin
         if f.minX - vf.minX < snapDistance {
             settings.edge = .left
         } else if vf.maxX - f.maxX < snapDistance {
             settings.edge = .right
         } else {
-            // Re-fit to the target display's free height, keeping the grabbed spot under the cursor.
-            settings.freeOrigin = clamp(refit(f, height: freeHeight(vf), mouseY: m.y), to: vf).origin
             settings.edge = .free
         }
         layout()
     }
 
-    // MARK: Resize by dragging the inner edge
+    // MARK: Resize by dragging an edge: the inner one for the width, top and bottom for the height
 
     private func resizeBegan(_ side: BarView.Side) {
-        resizeStart = (NSEvent.mouseLocation.x, panel.frame, side)
+        resizeStart = (NSEvent.mouseLocation, panel.frame, side)
     }
 
     private func resizeMoved() {
-        guard let start = resizeStart else { return }
-        let f = start.frame, dx = NSEvent.mouseLocation.x - start.mouseX
-        let line = f.width - 2 * BarView.margin.width + (start.side == .right ? dx : -dx)
-        let w = windowWidth(min(max(line, Settings.widthRange.lowerBound), Settings.widthRange.upperBound))
-        setFrame(NSRect(x: start.side == .right ? f.minX : f.maxX - w, y: f.minY, width: w, height: f.height))
+        guard let start = resizeStart, let vf = screen?.visibleFrame else { return }
+        let m = NSEvent.mouseLocation
+        var f = start.frame
+        // Growth stops at the display's visible frame, measured from the edge that stays put,
+        // so what you see while dragging is what gets stored.
+        switch start.side {
+        case .left, .right:
+            let dx = m.x - start.mouse.x
+            let line = f.width - 2 * margin.width + (start.side == .right ? dx : -dx)
+            let room = (start.side == .right ? vf.maxX - f.minX : f.maxX - vf.minX) - 2 * margin.width
+            let w = max(min(line, Settings.widthRange.upperBound, room), Settings.widthRange.lowerBound) + 2 * margin.width
+            if start.side == .left { f.origin.x = f.maxX - w }
+            f.size.width = w
+        case .top, .bottom: // screen coordinates grow upwards, so the top edge is maxY
+            let dy = m.y - start.mouse.y
+            let line = f.height - 2 * margin.height + (start.side == .top ? dy : -dy)
+            let room = (start.side == .top ? vf.maxY - f.minY : f.maxY - vf.minY) - 2 * margin.height
+            let h = max(min(line, room), Settings.heightRange.lowerBound) + 2 * margin.height
+            if start.side == .bottom { f.origin.y = f.maxY - h }
+            f.size.height = h
+        }
+        setFrame(f)
     }
 
     private func resizeEnded() {
         guard resizeStart != nil else { return }
         resizeStart = nil
         let f = panel.frame
-        if settings.edge == .free { settings.freeOrigin = f.origin }
-        settings.width = Double(f.width - 2 * BarView.margin.width) // persists and re-lays out
+        settings.origin = f.origin
+        settings.width = Double(f.width - 2 * margin.width) // each persists and re-lays out
+        settings.height = Double(f.height - 2 * margin.height)
     }
 }
 

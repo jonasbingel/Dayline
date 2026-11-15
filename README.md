@@ -5,11 +5,11 @@ A tiny native macOS day line in the spirit of [daybar.io](https://www.daybar.io)
 ## Features
 
 - **Apple Calendar (EventKit):** every account set up in Calendar.app (iCloud, Google, Exchange, …). Pick the calendars shown in *Settings › Calendar*. Calendars you add later are on by default.
-- **Thin by default:** a 22 pt line with rounded pills in each calendar's colour. Drag its inner edge to resize. From 60 pt on, pills show title and time ("ETH hours 11:45–14:15").
+- **Thin by default:** a 22 pt line with rounded pills in each calendar's colour. Drag its inner edge to change the width (the cursor turns into ↔). From 60 pt on, pills show title and time ("ETH hours 11:45–14:15"). Drag its top or bottom end to change the height.
 - **Past events fade**, a **red now-line** with a dot moves every minute, overlapping events sit side by side.
 - **Hover** a pill for a card with the full title and time. **Double-click** opens Calendar.
-- **Move it anywhere:** drag the line, also to another display. Drop it near a screen edge to dock it there (full height), anywhere else to leave it floating.
-- **Appearance:** light grey background with adjustable opacity, optional **Liquid Glass** (macOS 26+, a blur material on older systems).
+- **Move it anywhere:** drag the line, also to another display. Drop it near a screen edge to dock it there, anywhere else to leave it floating. It keeps its height and vertical position either way.
+- **Appearance:** light grey background with adjustable opacity, optional **Liquid Glass** (macOS 26+, a blur material on older systems). With glass, the pills turn translucent too, following the opacity.
 - **Reminders** (*Settings › Reminders*): a yellow ring around an event 1–15 min before it starts or ends, and a flash of the line when an event begins or finishes. All visual, inside the line, no notifications.
 - **Hide Line** from the menu bar for 10 minutes, 1 hour, until the end of the current event, until the end of the day, or indefinitely (also **⌃⌥⌘B**).
 - **Menu bar text (optional):** `Standup · 23 min left` during an event, otherwise `Lunch in 1 h 5 min`.
@@ -17,6 +17,54 @@ A tiny native macOS day line in the spirit of [daybar.io](https://www.daybar.io)
 - **Launch at Login.**
 
 Ignored events: all-day events, events of 24 hours or more (Calendar.app shows those as all-day too), cancelled events and events you declined.
+
+## Install
+
+Dayline runs on macOS 14 or later, on Apple Silicon and Intel Macs. Each release ships `Dayline-<version>.zip` with the ready-to-use app.
+
+### On your own Mac (also after reinstalling macOS)
+
+Download the zip with the GitHub CLI and unpack it into `/Applications`:
+
+```bash
+gh release download v0.1 -R jonasbingel/Dayline -p 'Dayline-*.zip' -D ~/Downloads
+```
+
+```bash
+ditto -x -k ~/Downloads/Dayline-0.1.zip /Applications
+```
+
+Then open Dayline from `/Applications`, allow calendar access, and turn on *Settings › General › Launch at Login*. Files that `gh` downloads aren't quarantined, so macOS opens the app without a Gatekeeper warning.
+
+### Sending it to a friend
+
+1. Send them `Dayline-0.1.zip`. The repository is private, so either send the file directly (AirDrop, mail, cloud drive) or add them as a collaborator.
+2. They double-click the zip and drag `Dayline.app` into *Applications*.
+3. On first launch macOS says it can't verify the app, because it isn't notarized by Apple (see ADR-22). They click *Done*, then go to *System Settings › Privacy & Security*, scroll to "Dayline was blocked…", click *Open Anyway* and confirm. This is only needed once.
+
+   In Terminal this does the same:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/Dayline.app
+   ```
+
+### Updating
+
+Quit Dayline, replace `Dayline.app` in `/Applications` with the new one and open it. Settings are kept. Because each build has a new ad-hoc signature, macOS may ask for calendar access again.
+
+### Homebrew
+
+Not offered for now. A cask would need its own tap with a custom download strategy and a GitHub token, because Homebrew can't download from a private repository. On top of that, Homebrew no longer lets casks bypass Gatekeeper for apps that aren't notarized. See ADR-22.
+
+### Making a release
+
+1. Raise `CFBundleShortVersionString` in `Resources/Info.plist`.
+2. Run `./build.sh release`. This builds a universal app and packs it as `build/Dayline-<version>.zip`.
+3. Create the release:
+
+```bash
+gh release create v0.1 build/Dayline-0.1.zip --title "Dayline 0.1"
+```
 
 ## Build and run
 
@@ -58,7 +106,7 @@ build/Dayline.app/Contents/MacOS/Dayline --snapshot /tmp/line.png --now 14:56 --
 ./build.sh test
 ```
 
-An assert-based self-test of the pure logic in `Sources/DayModel.swift`: column layout for overlaps, visible day range, menu bar text, durations, Hide Line end times, warning windows and start/end crossings.
+An assert-based self-test of the pure logic in `Sources/DayModel.swift`: column layout for overlaps, visible day range (also on DST days), menu bar text, durations, Hide Line end times, warning windows, start/end crossings and window placement.
 
 ## Architecture
 
@@ -78,13 +126,13 @@ An assert-based self-test of the pure logic in `Sources/DayModel.swift`: column 
 | File | Role |
 | --- | --- |
 | `Sources/App.swift` | Entry point, `AppDelegate`: data reload, the minute tick, reminders, Hide Line snooze, menu, settings window, `--snapshot` |
-| `Sources/DayModel.swift` | Pure logic, no AppKit: column layout, visible range, menu bar text, durations, Hide Line end, warnings, crossings |
+| `Sources/DayModel.swift` | Pure logic, no AppKit: column layout, visible range, menu bar text, durations, Hide Line end, warnings, crossings, window placement |
 | `Sources/BarView.swift` | Draws the line (background, pills, text, warning rings, now-line), mouse handling (hover, move, resize), flash |
 | `Sources/BarController.swift` | The floating panel: displays, docking, drag and snap, resize, glass background; `HoverPanel` |
 | `Sources/CalendarService.swift` | EventKit: access, calendar list, filtered events |
 | `Sources/StatusController.swift` | Menu bar item and text; `ClosureMenuItem` |
 | `Sources/Settings.swift` | All preferences in UserDefaults, launch at login via `SMAppService` |
-| `Sources/SettingsView.swift` | The General, Calendar and Reminders tabs (SwiftUI forms) |
+| `Sources/SettingsView.swift` | The settings window (`SettingsWindow`) and its General, Calendar and Reminders tabs (SwiftUI forms) |
 | `Sources/HotKey.swift` | Global ⌃⌥⌘B via Carbon |
 | `Sources/DemoData.swift` | Sample events for `--demo` and `--snapshot` |
 | `Tests/SelfTest.swift` | Self-test for `DayModel` |
@@ -163,6 +211,7 @@ Each decision has a number, a date, the context, the decision and its consequenc
 - **Context:** The line has to be movable to and dockable on any display, and come back there after a restart.
 - **Decision:** Dragging moves the panel freely across displays. On drop, the display under the cursor becomes the line's display, stored as its `CGDisplayCreateUUIDFromDisplayID` string. Docking snaps within 40 pt of that display's left or right edge. If the display is missing, the line falls back to the main display.
 - **Consequences:** The free position is stored in global coordinates and clamped to the chosen display's visible frame.
+- *Amended by ADR-18:* docked lines no longer take the full height.
 
 ### ADR-13 · Hover card as a separate panel (2026-11-15)
 - **Context:** v1 drew the hover card inside the line, which doesn't fit in a 22 pt line.
@@ -178,6 +227,7 @@ Each decision has a number, a date, the context, the decision and its consequenc
 - **Context:** The user wanted a Liquid Glass option with adjustable transparency, and the app must still run on macOS 14.
 - **Decision:** When enabled, an `NSGlassEffectView` (macOS 26+, otherwise an `NSVisualEffectView` blur) sits behind `BarView`, sized to the line and matching its corner radius. `BarView` paints its grey background over it at the chosen opacity, so the slider controls how much glass shows through.
 - **Consequences:** `--snapshot` can't render the glass, which needs the window server.
+- *Amended by ADR-20:* with glass, the pills follow the opacity too.
 
 ### ADR-16 · Hide Line snooze lives in memory (2026-11-15)
 - **Context:** "Hide Line" hides the line for a short while.
@@ -188,6 +238,32 @@ Each decision has a number, a date, the context, the decision and its consequenc
 - **Context:** The settings grew (calendars, line, appearance, reminders) and should look like standard macOS settings.
 - **Decision:** An `NSTabViewController` with `.toolbar` style and three tabs, each an `NSHostingController` with a grouped SwiftUI `Form`. It is rebuilt each time the window opens (so the calendar list is fresh), and the selected tab is kept.
 - **Consequences:** The day range is stored in minutes (`startMinute`, `endMinute`, where 1440 means midnight) for the stepper time fields. v1's `startHour` and `endHour` aren't migrated.
+- *Amended by ADR-21:* the window is resizable and titled "Dayline".
+
+### ADR-18 · Adjustable height, one stored origin for every mode (2026-11-15, amends ADR-12)
+- **Context:** Docked lines took the full display height, and the user wanted to choose the height in every mode.
+- **Decision:** `Settings.height` (default 640 pt, clamped to the display) applies to docked and free lines alike. The top and bottom ends are resize zones, checked before the side zones so the caps of a thin line still work. One `Settings.origin` is stored for all modes: docked lines use its y, free lines use x and y. The pure `DayModel.frame(edge:size:origin:in:)` computes the window frame and is covered by the self-test. An origin that lies on another display is ignored, and the line is centred vertically instead.
+- **Consequences:** Dragging no longer changes the size, and dropping on a display shorter than the line shrinks it to fit. Resizing stops at the display's visible frame. The Height slider goes up to the tallest connected display. v1's `freeOrigin` isn't migrated.
+
+### ADR-19 · Resize cursor via a private SkyLight property (2026-11-15)
+- **Context:** Dayline is always a background app (accessory app, non-activating panel), and macOS ignores `NSCursor.set()` from background apps, so the ↔ cursor never appeared. Making the panel key would steal keyboard focus from the app being used.
+- **Decision:** At startup, set the connection property `SetsCursorInBackground` with `CGSSetConnectionProperty`. Both functions are looked up with `dlsym`, so if Apple removes them the call is a no-op and only the cursor feedback is lost.
+- **Consequences:** It uses private API, which is acceptable for a self-built app that isn't sandboxed or distributed through the App Store. Replace it if a public API appears.
+
+### ADR-20 · Translucent pills with Liquid Glass (2026-11-15, amends ADR-15)
+- **Context:** With glass on, opaque pills looked heavy, and the user wanted them more transparent but still clearly visible.
+- **Decision:** With glass, pill alpha is `0.5 + 0.4 × opacity` (0.9 without glass), but at least 0.8 for pills that show text, so white titles stay readable on the light glass. Past events use a third of that. Text stays fully opaque.
+- **Consequences:** The opacity slider controls background and pills together. At opacity 0, thin pills keep 50 % alpha.
+
+### ADR-21 · Resizable settings window titled "Dayline" (2026-11-15, amends ADR-17)
+- **Context:** The fixed 460 × 620 forms were taller than the area under the toolbar, so the first and last rows were clipped. The window was titled "Untitled" and couldn't be resized.
+- **Decision:** `SettingsWindow` in `SettingsView.swift` builds the window. It is resizable, with the title fixed to "Dayline" (`canPropagateSelectedChildViewControllerTitle = false`). The hosting controllers use `sizingOptions = .minSize`, so the forms have flexible frames and scroll when the window is small. Rebuilding the tabs keeps the window frame and the selected tab.
+- **Consequences:** All tabs share one window size instead of each tab resizing it.
+
+### ADR-22 · Distribution as an ad-hoc signed universal zip on GitHub Releases (2026-11-15)
+- **Context:** The app has to be reinstallable after a fresh macOS install and shareable with friends. There's no paid Apple Developer ID, so no Developer ID signing or notarization. The repository is private.
+- **Decision:** `./build.sh release` builds arm64 and x86_64 binaries, merges them with `lipo`, signs the app ad hoc and packs it with `ditto`, which keeps the signature intact. The zip is attached to a GitHub release. Homebrew isn't offered. A private repository needs a custom download strategy with a token, and since 2026 Homebrew no longer lets casks bypass Gatekeeper for apps that aren't notarized.
+- **Consequences:** A download through a browser or AirDrop is quarantined, so the first launch needs *Open Anyway* or `xattr`. Downloads through `gh release download` aren't quarantined. Revisit with a Developer ID (notarization) or a public repository (Homebrew tap).
 
 ## Good to know
 

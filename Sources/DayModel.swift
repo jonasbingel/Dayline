@@ -1,6 +1,9 @@
 import CoreGraphics
 import Foundation
 
+/// Where the line sits on its display: docked to the left or right edge, or free.
+enum Edge: String { case left, right, free }
+
 /// One timed (non all-day) calendar event, already filtered for display.
 struct BarEvent: Equatable {
     let id: String
@@ -83,6 +86,20 @@ enum DayModel {
     /// The running event; with overlaps, the one that ends first.
     static func currentEvent(now: Date, events: [BarEvent]) -> BarEvent? {
         events.filter { $0.start <= now && now < $0.end }.min { $0.end < $1.end }
+    }
+
+    /// The line's window frame on a display's visible frame `vf`: docked lines snap to the edge, the saved origin keeps
+    /// the vertical position (and the horizontal one when free) if it lies on this display, and the size is clamped to fit.
+    static func frame(edge: Edge, size: CGSize, origin: CGPoint?, in vf: CGRect) -> CGRect {
+        let w = min(size.width, vf.width), h = min(size.height, vf.height)
+        let saved = origin.flatMap { vf.contains($0) ? $0 : nil }
+        let x = switch edge {
+        case .left: vf.minX
+        case .right: vf.maxX - w
+        case .free: saved?.x ?? vf.maxX - w - 80 // off-centre, so it doesn't cover the centred settings window
+        }
+        let y = saved?.y ?? vf.midY - h / 2
+        return CGRect(x: min(max(x, vf.minX), vf.maxX - w), y: min(max(y, vf.minY), vf.maxY - h), width: w, height: h)
     }
 
     /// Menu bar text: the running event with time left, else the next one with time until it starts.

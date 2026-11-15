@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct CalendarInfo: Identifiable {
@@ -7,7 +8,47 @@ struct CalendarInfo: Identifiable {
     let color: Color
 }
 
-/// Settings tabs. Only loaded when the window is opened. Each tab is a plain grouped Form.
+/// The settings window: General, Calendar and Reminders as toolbar tabs, each a grouped SwiftUI Form.
+/// Only built when it is opened. Resizable; the forms scroll when it is small.
+@MainActor enum SettingsWindow {
+    static func tabs(settings: Settings, calendars: [CalendarInfo], hasAccess: Bool) -> NSTabViewController {
+        let tabs = NSTabViewController()
+        tabs.tabStyle = .toolbar
+        tabs.canPropagateSelectedChildViewControllerTitle = false // keep "Dayline" as the window title
+        func tab(_ title: String, _ symbol: String, _ view: some View) {
+            let host = NSHostingController(rootView: view)
+            host.sizingOptions = .minSize // no fixed preferred size, so the window stays resizable
+            let item = NSTabViewItem(viewController: host)
+            item.label = title
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            tabs.addTabViewItem(item)
+        }
+        tab("General", "gearshape", GeneralSettingsView(settings: settings))
+        tab("Calendar", "calendar", CalendarSettingsView(settings: settings, calendars: calendars, hasAccess: hasAccess))
+        tab("Reminders", "bell", RemindersSettingsView(settings: settings))
+        return tabs
+    }
+
+    static func make(_ tabs: NSTabViewController) -> NSWindow {
+        let window = NSWindow(contentViewController: tabs)
+        window.styleMask = [.titled, .closable, .resizable]
+        window.title = "Dayline"
+        window.collectionBehavior = .moveToActiveSpace
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 480, height: 640))
+        window.center()
+        return window
+    }
+
+    /// Swaps in fresh tabs (current calendar list) but keeps the window's size and the selected tab.
+    static func reload(_ window: NSWindow, with tabs: NSTabViewController) {
+        let frame = window.frame
+        tabs.selectedTabViewItemIndex = (window.contentViewController as? NSTabViewController)?.selectedTabViewItemIndex ?? 0
+        window.contentViewController = tabs
+        window.title = "Dayline"
+        window.setFrame(frame, display: false)
+    }
+}
 
 struct GeneralSettingsView: View {
     @ObservedObject var settings: Settings
@@ -17,13 +58,16 @@ struct GeneralSettingsView: View {
             Section("Line") {
                 Toggle("Show line", isOn: $settings.barVisible)
                 Picker("Position", selection: $settings.edge) {
-                    Text("Left").tag(Settings.Edge.left)
-                    Text("Right").tag(Settings.Edge.right)
-                    Text("Free").tag(Settings.Edge.free)
+                    Text("Left").tag(Edge.left)
+                    Text("Right").tag(Edge.right)
+                    Text("Free").tag(Edge.free)
                 }
                 .pickerStyle(.segmented)
                 LabeledContent("Width") {
                     Slider(value: $settings.width, in: Settings.widthRange)
+                }
+                LabeledContent("Height") {
+                    Slider(value: $settings.height, in: Settings.heightRange.lowerBound...maxHeight)
                 }
                 DatePicker("Start time", selection: time($settings.startMinute, isEnd: false), displayedComponents: .hourAndMinute)
                     .datePickerStyle(.stepperField)
@@ -32,7 +76,7 @@ struct GeneralSettingsView: View {
                 if settings.endMinute <= settings.startMinute {
                     Text("End time must be after start time.").caption(.red)
                 }
-                Text("Drag the line to move it, also to another display, and drop it near a screen edge to dock it. Drag its inner edge to resize: wide enough, events show their title and time. Events outside the day range widen the line automatically. Double-click opens Calendar.")
+                Text("Drag the line to move it, also to another display, and drop it near a screen edge to dock it. Drag its inner edge to change the width (wide enough, events show their title and time) and its top or bottom end to change the height. Events outside the day range widen the line automatically. Double-click opens Calendar.")
                     .caption(.secondary)
             }
             Section("Appearance") {
@@ -55,6 +99,12 @@ struct GeneralSettingsView: View {
             }
         }
         .settingsPage()
+    }
+
+    /// The tallest line any connected display fits, so the whole slider has an effect.
+    private var maxHeight: Double {
+        let tallest = NSScreen.screens.map { Double($0.visibleFrame.height - 2 * BarView.margin.height) }.max() ?? 1000
+        return max(tallest, Settings.heightRange.lowerBound + 1)
     }
 
     /// Minutes after midnight as a time of day for the DatePicker; 00:00 as end time means midnight (1440).
@@ -162,7 +212,7 @@ struct RemindersSettingsView: View {
 private extension View {
     /// Shared style and size of every settings tab.
     func settingsPage() -> some View {
-        formStyle(.grouped).frame(width: 460, height: 620)
+        formStyle(.grouped).frame(minWidth: 420, idealWidth: 480, maxWidth: .infinity, minHeight: 300, idealHeight: 640, maxHeight: .infinity)
     }
 
     func caption<S: ShapeStyle>(_ style: S) -> some View {

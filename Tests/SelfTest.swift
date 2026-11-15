@@ -116,6 +116,22 @@ import Foundation
         let x3 = DayModel.crossings(events: [standup], from: t(9), to: t(9, 1))
         check(x3.started.isEmpty, "start exactly at from is not counted again")
 
+        // frame: where the line's window goes on a display's visible frame
+        let vf = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let size = CGSize(width: 36, height: 500)
+        let fr1 = DayModel.frame(edge: .right, size: size, origin: nil, in: vf)
+        check(fr1 == CGRect(x: 964, y: 150, width: 36, height: 500), "docked right, centred, keeps its height: \(fr1)")
+        let fr2 = DayModel.frame(edge: .left, size: size, origin: CGPoint(x: 964, y: 20), in: vf)
+        check(fr2 == CGRect(x: 0, y: 20, width: 36, height: 500), "docked left keeps the saved height position: \(fr2)")
+        let fr3 = DayModel.frame(edge: .free, size: size, origin: CGPoint(x: 400, y: 100), in: vf)
+        check(fr3.origin == CGPoint(x: 400, y: 100), "free keeps its origin: \(fr3)")
+        let fr4 = DayModel.frame(edge: .free, size: size, origin: CGPoint(x: 2400, y: 100), in: vf)
+        check(fr4.origin == CGPoint(x: 884, y: 150), "origin on another display is ignored: \(fr4)")
+        let fr5 = DayModel.frame(edge: .right, size: CGSize(width: 36, height: 1200), origin: CGPoint(x: 964, y: 600), in: vf)
+        check(fr5 == CGRect(x: 964, y: 0, width: 36, height: 800), "taller than the display: clamped to fit: \(fr5)")
+        let fr6 = DayModel.frame(edge: .free, size: size, origin: CGPoint(x: 990, y: 790), in: vf)
+        check(fr6.maxX == 1000 && fr6.maxY == 800, "pulled back onto the display: \(fr6)")
+
         print(failures == 0 ? "All self-tests passed." : "\(failures) self-test(s) failed.")
         exit(failures == 0 ? 0 : 1)
     }
