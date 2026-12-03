@@ -144,6 +144,36 @@ import Foundation
         let c2 = DayModel.rgb(hex: "0a84ff")!
         check(DayModel.hex(red: c2.red, green: c2.green, blue: c2.blue) == "#0A84FF", "round trip normalizes")
 
+        // dragged: new times for an event dragged on the line, snapped to the grid and kept inside the visible range
+        let span = t(7)...t(22)
+        func drag(_ s: Date, _ e: Date, _ mode: DayModel.EventDrag, _ minutes: Double, snap: Int = 15) -> [Date] {
+            let r = DayModel.dragged(start: s, end: e, mode: mode, by: minutes * 60, snapMinutes: snap, within: span, calendar: cal)
+            return [r.start, r.end]
+        }
+        check(drag(t(9), t(9, 30), .move, 22) == [t(9, 15), t(9, 45)], "move snaps the start and keeps the length")
+        check(drag(t(9, 7), t(9, 37), .move, 1, snap: 5) == [t(9, 10), t(9, 40)], "off-grid start lands on the grid")
+        check(drag(t(9), t(9, 30), .move, -180) == [t(7), t(7, 30)], "move stops at the top of the range")
+        check(drag(t(21), t(21, 50), .move, 60) == [t(21, 10), t(22)], "move stops at the bottom of the range")
+        check(drag(t(9), t(10), .end, 38) == [t(9), t(10, 45)], "end edge snaps")
+        check(drag(t(9), t(10), .end, -120) == [t(9), t(9, 15)], "end keeps one grid step of length")
+        check(drag(t(9), t(10), .start, -50) == [t(8, 15), t(10)], "start edge snaps")
+        check(drag(t(9), t(10), .start, 120) == [t(9, 45), t(10)], "start keeps one grid step of length")
+        check(drag(t(9), t(9, 5), .start, 4) == [t(9), t(9, 5)], "short event: start never passes its end")
+        check(drag(t(9), t(9, 5), .end, -4) == [t(9), t(9, 5)], "short event keeps its length")
+        check(drag(t(9), t(10), .start, -200) == [t(7), t(10)], "start stops at the top of the range")
+        check(drag(t(9), t(10), .end, 900) == [t(9), t(22)], "end stops at the bottom of the range")
+        check(drag(t(9), t(10), .move, 4) == [t(9), t(10)], "small drag snaps back to the old time")
+        for mode in [DayModel.EventDrag.move, .start, .end] {
+            check(drag(t(9, 7), t(9, 37), mode, 0) == [t(9, 7), t(9, 37)], "off-grid event dropped where it was stays put (\(mode))")
+            check(drag(t(9, 7), t(9, 37), mode, -2) == [t(9, 7), t(9, 37)], "off-grid event that snaps to its own grid time stays put (\(mode))")
+        }
+        check(drag(t(9, 7), t(9, 37), .move, 10) == [t(9, 15), t(9, 45)], "off-grid event moved to the next cell snaps")
+        let dstDay = cal.date(from: DateComponents(year: 2027, month: 3, day: 28, hour: 12))!
+        func spring(_ h: Int, _ m: Int) -> Date { cal.date(bySettingHour: h, minute: m, second: 0, of: dstDay)! }
+        let d1 = DayModel.dragged(start: spring(9, 0), end: spring(9, 30), mode: .move, by: 20 * 60, snapMinutes: 15,
+                                  within: spring(7, 0)...spring(22, 0), calendar: cal)
+        check(d1.start == spring(9, 15), "DST day snaps to clock times: \(d1)")
+
         print(failures == 0 ? "All self-tests passed." : "\(failures) self-test(s) failed.")
         exit(failures == 0 ? 0 : 1)
     }

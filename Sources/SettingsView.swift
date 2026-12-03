@@ -79,6 +79,15 @@ struct GeneralSettingsView: View {
                 Text("Drag the line to move it, also to another display, and drop it near a screen edge to dock it. Drag its inner edge to change the width (wide enough, events show their title and time) and its top or bottom end to change the height. Events outside the day range widen the line automatically. Double-click opens Calendar, right-click shows the Dayline menu.")
                     .caption(.secondary)
             }
+            Section("Editing") {
+                Toggle("Edit events by dragging", isOn: $settings.editEvents)
+                Picker("Snap to", selection: $settings.snapMinutes) {
+                    ForEach(Settings.snapChoices, id: \.self) { Text("\($0) min").tag($0) }
+                }
+                .disabled(!settings.editEvents)
+                Text("Drag an event to move it, or its top or bottom edge to change its length. Repeating events and events with attendees ask before saving. Drag empty space to move the line.")
+                    .caption(.secondary)
+            }
             Section("Appearance") {
                 Toggle("Liquid Glass", isOn: $settings.glass)
                 LabeledContent("Background opacity") {

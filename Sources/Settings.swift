@@ -19,6 +19,9 @@ import ServiceManagement
     @Published var glass: Bool { didSet { save(glass, "glass") } }
     @Published var opacity: Double { didSet { save(opacity, "opacity") } }
     @Published var showStatusText: Bool { didSet { save(showStatusText, "showStatusText") } }
+    /// Drag events on the line to move them or change their length. Off: the line only reads the calendar.
+    @Published var editEvents: Bool { didSet { save(editEvents, "editEvents") } }
+    @Published var snapMinutes: Int { didSet { save(snapMinutes, "snapMinutes") } }
     /// Stored as the hidden set, so calendars added later show up by default.
     @Published var disabledCalendars: Set<String> { didSet { save(Array(disabledCalendars), "disabledCalendars") } }
 
@@ -67,6 +70,7 @@ import ServiceManagement
     /// From this width on, events show their title and time; below it they are plain pills.
     static let textWidth: Double = 60
     static let warnChoices = [1, 2, 5, 10, 15]
+    static let snapChoices = [5, 10, 15, 30]
     static let warnPresets: [(name: String, hex: String)] = [
         ("Yellow", "#FFCC00"), ("Orange", "#FF9500"), ("Red", "#FF3B30"), ("Pink", "#FF2D55"),
         ("Purple", "#AF52DE"), ("Blue", "#007AFF"), ("Teal", "#30B0C7"), ("Green", "#34C759"), ("Graphite", "#8E8E93"),
@@ -82,6 +86,7 @@ import ServiceManagement
         defaults.register(defaults: [
             "barVisible": true, "edge": Edge.right.rawValue, "barWidth": 22.0, "lineHeight": 640.0,
             "startMinute": 7 * 60, "endMinute": 22 * 60, "glass": false, "opacity": 0.85, "showStatusText": true,
+            "editEvents": false, "snapMinutes": 15,
             "warnStart": true, "warnStartMinutes": 5, "warnEnd": true, "warnEndMinutes": 5,
             "flashStart": true, "flashEnd": true, "warnColor": "#FFCC00",
         ])
@@ -95,6 +100,9 @@ import ServiceManagement
         glass = defaults.bool(forKey: "glass")
         opacity = clamp(defaults.double(forKey: "opacity"), 0...1)
         showStatusText = defaults.bool(forKey: "showStatusText")
+        editEvents = defaults.bool(forKey: "editEvents")
+        let snap = defaults.integer(forKey: "snapMinutes")
+        snapMinutes = Self.snapChoices.contains(snap) ? snap : 15
         disabledCalendars = Set(defaults.stringArray(forKey: "disabledCalendars") ?? [])
         warnStart = defaults.bool(forKey: "warnStart")
         warnStartMinutes = clamp(defaults.integer(forKey: "warnStartMinutes"), 1...60)

@@ -9,6 +9,7 @@ A tiny native macOS day line in the spirit of [daybar.io](https://www.daybar.io)
 - **Past events fade**, a **red now-line** with a dot moves every minute, overlapping events sit side by side.
 - **Hover** a pill for a card with the full title and time. **Double-click** opens Calendar. **Right-click** (or control-click) the line for the same menu as the menu bar icon: Settings, Hide Line, Position and more, also when a menu bar manager hides the icon.
 - **Move it anywhere:** drag the line, also to another display. Drop it near a screen edge to dock it there, anywhere else to leave it floating. It keeps its height and vertical position either way.
+- **Edit events by dragging (optional,** *Settings › General › Editing*, off by default**):** drag a pill to move its event, or its top or bottom edge to change its length (the cursor shows ✋ or ↕). Times snap to 5, 10, 15 or 30 minutes and the hover card shows the new time while you drag. Repeating events ask whether to change only this event or all future ones. Events with attendees ask before saving, because your calendar server may notify them (EventKit can't choose); for invitations you didn't organize, the dialog warns that the change may only apply to your copy. Events from read-only calendars, and events that start before or end after the shown range, stay put. With editing on, drag empty space to move the line.
 - **Appearance:** light grey background with adjustable opacity, optional **Liquid Glass** (macOS 26+, a blur material on older systems). With glass, the pills turn translucent too, following the opacity.
 - **Reminders** (*Settings › Reminders*): a ring around an event 1–15 min before it starts or ends (yellow by default; pick a preset, type a hex code or use the colour picker), and a flash of the line when an event begins or finishes. All visual, inside the line, no notifications.
 - **Hide Line** from the menu bar for 10 minutes, 1 hour, until the end of the current event, until the end of the day, or indefinitely (also **⌃⌥⌘B**).
@@ -27,18 +28,18 @@ Dayline runs on Macs with Apple silicon (M1 or newer) and macOS 14 or later. Eac
 Download the zip with the GitHub CLI and unpack it into `/Applications`:
 
 ```bash
-gh release download v0.3.1 -R jonasbingel/Dayline -p 'Dayline-*.zip' -D ~/Downloads
+gh release download v0.4 -R jonasbingel/Dayline -p 'Dayline-*.zip' -D ~/Downloads
 ```
 
 ```bash
-pkill -x Dayline; ditto -x -k ~/Downloads/Dayline-0.3.1.zip ~/Downloads && ditto ~/Downloads/Dayline/Dayline.app /Applications/Dayline.app
+pkill -x Dayline; ditto -x -k ~/Downloads/Dayline-0.4.zip ~/Downloads && ditto ~/Downloads/Dayline/Dayline.app /Applications/Dayline.app
 ```
 
 `pkill` first quits a running Dayline: `ditto` overwrites the app in place, and opening that same path while the old copy still runs would only bring the old copy forward. Then open Dayline from `/Applications`, allow calendar access, and turn on *Settings › General › Launch at Login*. Files that `gh` downloads aren't quarantined, so macOS opens the app without a Gatekeeper warning. If you download the zip in a browser instead, you get the same one-time "Not Opened" dialog as described for friends below.
 
 ### Sending it to a friend
 
-1. Send them `Dayline-0.3.1.zip`. The repository is private, so either send the file directly (AirDrop, mail, cloud drive) or add them as a collaborator.
+1. Send them `Dayline-0.4.zip`. The repository is private, so either send the file directly (AirDrop, mail, cloud drive) or add them as a collaborator.
 2. They double-click the zip and drag `Dayline.app` into *Applications*. Safari usually unpacks the zip by itself (setting *Open "safe" files after downloading*), so they may find `Dayline.app` in *Downloads* straight away.
 3. On first launch macOS says "“Dayline” Not Opened … Apple could not verify…", because the app isn't notarized by Apple (see ADR-22). They click *Done* (not *Move to Trash*), then go to *System Settings › Privacy & Security*, scroll to "“Dayline” was blocked…", click *Open Anyway* and confirm with their password or Touch ID. This is only needed once per downloaded version.
 
@@ -63,7 +64,7 @@ Not offered for now. A cask would need its own tap with a custom download strate
 3. Create the release:
 
 ```bash
-gh release create v0.3.1 build/Dayline-0.3.1.zip --title "Dayline 0.3.1"
+gh release create v0.4 build/Dayline-0.4.zip --title "Dayline 0.4"
 ```
 
 ## Build and run
@@ -106,7 +107,7 @@ build/Dayline.app/Contents/MacOS/Dayline --snapshot /tmp/line.png --now 14:56 --
 ./build.sh test
 ```
 
-An assert-based self-test of the pure logic in `Sources/DayModel.swift`: column layout for overlaps, visible day range (also on DST days), menu bar text, durations, Hide Line end times, warning windows, start/end crossings and window placement.
+An assert-based self-test of the pure logic in `Sources/DayModel.swift`: column layout for overlaps, visible day range (also on DST days), menu bar text, durations, Hide Line end times, warning windows, start/end crossings, window placement, hex colours and the snapped times of a dragged event.
 
 ## Architecture
 
@@ -125,11 +126,11 @@ An assert-based self-test of the pure logic in `Sources/DayModel.swift`: column 
 
 | File | Role |
 | --- | --- |
-| `Sources/App.swift` | Entry point, `AppDelegate`: data reload, the minute tick, reminders, Hide Line snooze, menu, settings window, `--snapshot` |
-| `Sources/DayModel.swift` | Pure logic, no AppKit: column layout, visible range, menu bar text, durations, Hide Line end, warnings, crossings, window placement |
-| `Sources/BarView.swift` | Draws the line (background, pills, text, warning rings, now-line), mouse handling (hover, move, resize), flash |
+| `Sources/App.swift` | Entry point, `AppDelegate`: data reload, the minute tick, reminders, Hide Line snooze, saving a dragged event (with its dialogs), menu, settings window, `--snapshot` |
+| `Sources/DayModel.swift` | Pure logic, no AppKit: column layout, visible range, menu bar text, durations, Hide Line end, warnings, crossings, window placement, dragged event times |
+| `Sources/BarView.swift` | Draws the line (background, pills, text, warning rings, now-line), mouse handling (hover, move, resize, drag an event), flash |
 | `Sources/BarController.swift` | The floating panel: displays, docking, drag and snap, resize, glass background; `HoverPanel` |
-| `Sources/CalendarService.swift` | EventKit: access, calendar list, filtered events |
+| `Sources/CalendarService.swift` | EventKit: access, calendar list, filtered events, saving new event times |
 | `Sources/StatusController.swift` | Menu bar item and text; `ClosureMenuItem`. The line's right-click menu is built by the same `AppDelegate.buildMenu` |
 | `Sources/Settings.swift` | All preferences in UserDefaults, launch at login via `SMAppService` |
 | `Sources/SettingsView.swift` | The settings window (`SettingsWindow`) and its General, Calendar and Reminders tabs (SwiftUI forms) |
@@ -285,6 +286,11 @@ Each decision has a number, a date, the context, the decision and its consequenc
 - **Decision:** On launch, `SingleInstance.quitOthers()` asks every *older* running copy with Dayline's bundle id to quit (earlier launch date, or the lower pid when the dates are equal), waits up to 2 s, force-quits what is left and waits up to 1 s more. Only then are the menu bar item (a lazy property of the app delegate) and the line created and ⌃⌥⌘B registered. The newest launch wins, not the oldest, so opening an update replaces the running old version instead of being swallowed by it. Copies only quit older ones, so two copies opened at the same moment (both selected in Finder, or two login items) don't quit each other and exactly one, the newer, stays. Demo runs (`--demo`) skip this, because they share the bundle id and must not quit the real app.
 - **Consequences:** Opening a new copy quits the old one, also when Finder replaced the bundle in `/Applications`. Overwriting the bundle in place (`ditto`) and opening the same path doesn't start a new process: LaunchServices only brings the running old copy forward. So the Terminal update commands quit Dayline first. The status item keeps AppKit's default autosave name on purpose: renaming it would give menu bar managers a new identifier and move Dayline into their "new items" section.
 
+
+### ADR-26 · Edit events by dragging pills, opt-in (2026-12-03)
+- **Context:** Moving an event or changing its length should work right on the line, without opening Calendar. Dragging anywhere on the line already moves the line window, and some calendars are shared, read-only or have attendees.
+- **Decision:** A setting *Edit events by dragging* (off by default) with a snap grid of 5, 10, 15 or 30 minutes (default 15). When it is on, a drag that starts on a pill of a writable calendar edits that event: its top or bottom 4 pt (on pills at least 16 pt tall) change the start or end, anywhere else moves it. Empty space still moves the line. The new times come from `DayModel.dragged`: snapped to clock times from midnight, kept inside the shown range, a move keeps the length, an edge keeps at least one grid step (or the old length if that is shorter). Events that don't fit in the shown range (overnight) can't be dragged. The view draws a preview and the hover card shows the new time; on drop, `AppDelegate.edit` saves through `CalendarService.save`, which keeps the fetched `EKEvent` per pill id, so the exact occurrence of a repeating event is saved. Repeating events ask *Only This Event* (`EKSpan.thisEvent`) or *All Future Events* (`.futureEvents`). Events with attendees show a Save/Cancel warning: EventKit has no way to choose whether attendees get an update, the calendar server decides. Invitations from others stay draggable (the user's choice), but their warning says the change may only apply to the user's copy and the next sync may undo it, because servers usually don't let attendees reschedule. A drop that snaps back to an event's own grid time keeps its exact (possibly off-grid) times, so nothing is saved. A right-click during a drag cancels it, because the menu swallows the mouse-up. Errors show an alert and the pill returns. Demo runs change only the sample data. No undo; Calendar's own undo doesn't see Dayline's change.
+- **Consequences:** With the setting off nothing changes, not even the cursor. Dayline already had full calendar access (ADR-6), so writing needs no new permission. A save triggers `EKEventStoreChanged`; the app also reloads right away, so the pill doesn't jump back in between. A dialog activates Dayline in front and afterwards hands focus back to the app the user was in.
 ## Good to know
 
 - **Ad-hoc signing:** After a rebuild, macOS may ask for calendar access again, or you re-allow it in System Settings › Privacy & Security › Calendars.

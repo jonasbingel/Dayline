@@ -68,6 +68,8 @@ import AppKit
         view.opacity = settings.opacity
         view.glass = settings.glass
         view.warnColor = Settings.color(hex: settings.warnColor)
+        view.editsEvents = settings.editEvents
+        view.snapMinutes = settings.snapMinutes
         setFrame(DayModel.frame(edge: settings.edge, size: size, origin: settings.origin, in: vf))
         panel.orderFrontRegardless()
     }

@@ -21,6 +21,6 @@ enum DemoData {
             ("Gym", t(18), t(19), green),
             ("Kick-Off Winter Batch", t(9, 0, 1), t(10, 0, 1), orange), // tomorrow: only in the menu bar text
         ]
-        return items.map { BarEvent(id: $0.0, title: $0.0, start: $0.1, end: $0.2, color: $0.3) }
+        return items.map { BarEvent(id: $0.0, title: $0.0, start: $0.1, end: $0.2, color: $0.3, editable: true) }
     }
 }

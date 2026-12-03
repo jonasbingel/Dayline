@@ -11,6 +11,8 @@ struct BarEvent: Equatable {
     let start: Date
     let end: Date
     let color: CGColor
+    /// Its calendar allows changes, so it can be dragged when editing is on.
+    var editable = false
 }
 
 /// An event with its column inside a cluster of overlapping events.
@@ -139,6 +141,41 @@ enum DayModel {
     /// Events that started or ended in the interval (from, to], for the start/end flash.
     static func crossings(events: [BarEvent], from: Date, to: Date) -> (started: [BarEvent], ended: [BarEvent]) {
         (events.filter { from < $0.start && $0.start <= to }, events.filter { from < $0.end && $0.end <= to })
+    }
+
+    /// What dragging an event changes: both times, or only its start or end edge.
+    enum EventDrag { case move, start, end }
+
+    /// New times for an event dragged on the line by `delta` seconds. The dragged times snap to `snapMinutes` of clock
+    /// time and stay inside `bounds`; a move keeps the length, an edge keeps at least one grid step (or the old length if shorter).
+    static func dragged(start: Date, end: Date, mode: EventDrag, by delta: TimeInterval, snapMinutes: Int,
+                        within bounds: ClosedRange<Date>, calendar: Calendar = .current) -> (start: Date, end: Date) {
+        let step = TimeInterval(max(1, snapMinutes) * 60)
+        func snap(_ d: Date) -> Date {
+            // From midnight, so the grid is :00, :15, …; DST shifts are whole hours (or half), so it stays on clock times.
+            let midnight = calendar.startOfDay(for: d)
+            return midnight.addingTimeInterval((d.timeIntervalSince(midnight) / step).rounded() * step)
+        }
+        /// `d` moved by `delta` and snapped; `d` itself while that snaps to the same grid time as `d`, so an off-grid
+        /// event dropped where it was (or nudged within its grid step) isn't changed.
+        func target(_ d: Date) -> Date {
+            let t = snap(d.addingTimeInterval(delta))
+            return t == snap(d) ? d : t
+        }
+        let length = end.timeIntervalSince(start)
+        let minLength = min(step, length)
+        switch mode {
+        case .move:
+            var s = max(target(start), bounds.lowerBound)
+            if s.addingTimeInterval(length) > bounds.upperBound { s = bounds.upperBound.addingTimeInterval(-length) }
+            return (s, s.addingTimeInterval(length))
+        case .start:
+            let s = min(max(target(start), bounds.lowerBound), end.addingTimeInterval(-minLength))
+            return (s, end)
+        case .end:
+            let e = max(min(target(end), bounds.upperBound), start.addingTimeInterval(minLength))
+            return (start, e)
+        }
     }
 
     /// English short duration, rounded up to whole minutes so "1 min left" shows until the very end.

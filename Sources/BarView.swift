@@ -26,14 +26,22 @@ import AppKit
     var onHover: ((BarEvent?, NSRect) -> Void)?
     /// The app menu (same as the menu bar item's) for a right-click or control-click on the line.
     var contextMenu: (() -> NSMenu)?
+    /// Dragging a pill moves its event, dragging its top or bottom edge changes the length (Settings › Editing).
+    var editsEvents = false
+    var snapMinutes = 15
+    /// A dragged event was dropped at new times. The owner saves it (or not) and then calls `endEdit()`.
+    var onEventEdited: ((BarEvent, Date, Date) -> Void)?
 
-    private enum Mouse { case idle, pressed(NSPoint), moving, resizing }
+    /// `editing`: an event pressed (`dragging` false) or being dragged, and the view point where it was grabbed.
+    private enum Mouse { case idle, pressed(NSPoint), moving, resizing, editing(BarEvent, DayModel.EventDrag, NSPoint, dragging: Bool) }
 
     private var now = Date()
     private var placed: [PlacedEvent] = []
     private var warned: Set<String> = []
     private var range: ClosedRange<Date> = Date()...Date().addingTimeInterval(3600)
     private var hovered: String?
+    /// New times of the dragged event, drawn instead of its real ones until `endEdit()`.
+    private var preview: (id: String, start: Date, end: Date)?
     private var mouse = Mouse.idle
 
     private static let titleFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
@@ -60,6 +68,12 @@ import AppKit
         range = DayModel.visibleRange(day: now, events: events, startMinute: startMinute, endMinute: endMinute, now: now)
         placed = DayModel.layout(events.filter { $0.end > range.lowerBound && $0.start < range.upperBound })
         if let h = hovered, !placed.contains(where: { $0.event.id == h }) { clearHover() }
+        needsDisplay = true
+    }
+
+    /// Drops the drag preview, after the dropped event was saved or the save was cancelled.
+    func endEdit() {
+        preview = nil
         needsDisplay = true
     }
 
@@ -125,7 +139,9 @@ import AppKit
 
         NSGraphicsContext.saveGraphicsState()
         background.addClip()
-        for p in placed { drawEvent(p) }
+        // The dragged event last, so its preview sits on top of the pills it passes.
+        for p in placed where p.event.id != preview?.id { drawEvent(p) }
+        for p in placed where p.event.id == preview?.id { drawEvent(previewed(p)) }
         let nowY = range.contains(now) ? y(now) : nil
         if let nowY {
             NSColor.systemRed.setFill()
@@ -235,6 +251,13 @@ import AppKit
         return lines.map { fit($0, font: font, width: width) }.filter { !$0.isEmpty }
     }
 
+    private func previewed(_ p: PlacedEvent) -> PlacedEvent {
+        guard let preview, preview.id == p.event.id else { return p }
+        let e = p.event
+        return PlacedEvent(event: BarEvent(id: e.id, title: e.title, start: preview.start, end: preview.end, color: e.color, editable: e.editable),
+                           column: p.column, columns: p.columns)
+    }
+
     func timeSpan(_ e: BarEvent) -> String {
         "\(Self.timeFormat.string(from: e.start))–\(Self.timeFormat.string(from: e.end))"
     }
@@ -243,7 +266,7 @@ import AppKit
         0.299 * c.redComponent + 0.587 * c.greenComponent + 0.114 * c.blueComponent
     }
 
-    // MARK: Mouse: hover, drag to move, drag an edge to resize, double-click opens Calendar
+    // MARK: Mouse: hover, drag to move, drag an edge to resize, drag a pill to edit its event, double-click opens Calendar
 
     /// AppKit ignores cursor changes from background apps, and Dayline always is one (accessory app, non-activating panel).
     /// shortcut: private SkyLight connection property, looked up at runtime so it is a no-op if it ever disappears;
@@ -268,6 +291,18 @@ import AppKit
         return nil
     }
 
+    /// The editable pill under `point` and what dragging there changes: its top or bottom edge (on pills tall enough
+    /// to grab one), or the whole event. Only events that fit in the shown range, so a move can't cut them off.
+    private func editTarget(at point: NSPoint) -> (BarEvent, DayModel.EventDrag)? {
+        guard editsEvents, let p = placed.last(where: { rect(for: $0).contains(point) }), p.event.editable,
+              range.contains(p.event.start), range.contains(p.event.end) else { return nil }
+        let r = rect(for: p), grab: CGFloat = 4
+        guard r.height >= 16 else { return (p.event, .move) }
+        if point.y < r.minY + grab { return (p.event, .start) } // flipped: minY is the top
+        if point.y > r.maxY - grab { return (p.event, .end) }
+        return (p.event, .move)
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
@@ -283,7 +318,11 @@ import AppKit
             clearHover()
             return
         }
-        NSCursor.arrow.set()
+        switch editTarget(at: point)?.1 {
+        case .start?, .end?: NSCursor.resizeUpDown.set()
+        case .move?: NSCursor.openHand.set()
+        case nil: NSCursor.arrow.set()
+        }
         let hit = placed.last { rect(for: $0).contains(point) }
         guard hit?.event.id != hovered else { return }
         hovered = hit?.event.id
@@ -302,6 +341,11 @@ import AppKit
     /// AppKit asks this on right-click and control-click and shows the menu itself.
     override func menu(for event: NSEvent) -> NSMenu? {
         clearHover()
+        // The menu's tracking loop swallows the left mouseUp, so a drag in progress ends here, unsaved.
+        if case .editing = mouse {
+            mouse = .idle
+            endEdit()
+        }
         return contextMenu?()
     }
 
@@ -311,9 +355,12 @@ import AppKit
             return
         }
         clearHover()
-        if let side = resizeSide(at: convert(event.locationInWindow, from: nil)) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let side = resizeSide(at: point) {
             mouse = .resizing
             onResizeBegan?(side)
+        } else if let (target, mode) = editTarget(at: point) {
+            mouse = .editing(target, mode, point, dragging: false)
         } else {
             mouse = .pressed(NSEvent.mouseLocation)
         }
@@ -331,6 +378,24 @@ import AppKit
             onDragMoved?()
         case .moving:
             onDragMoved?()
+        case .editing(let target, let mode, let from, let dragging):
+            let point = convert(event.locationInWindow, from: nil)
+            if !dragging {
+                guard hypot(point.x - from.x, point.y - from.y) > 3 else { return }
+                mouse = .editing(target, mode, from, dragging: true)
+                (mode == .move ? NSCursor.closedHand : NSCursor.resizeUpDown).set()
+            }
+            let seconds = Double((point.y - from.y) / content.height) * range.upperBound.timeIntervalSince(range.lowerBound)
+            let t = DayModel.dragged(start: target.start, end: target.end, mode: mode, by: seconds,
+                                     snapMinutes: snapMinutes, within: range)
+            preview = (target.id, t.start, t.end)
+            needsDisplay = true
+            // The hover card follows the pill and shows the new time.
+            if let window, let p = placed.first(where: { $0.event.id == target.id }) {
+                let shown = previewed(p)
+                hovered = target.id
+                onHover?(shown.event, window.convertToScreen(convert(rect(for: shown), to: nil)))
+            }
         case .idle:
             break
         }
@@ -340,6 +405,14 @@ import AppKit
         switch mouse {
         case .resizing: onResizeEnded?()
         case .moving: onDragEnded?()
+        case .editing(let target, _, _, dragging: true):
+            clearHover()
+            if let p = preview, p.start != target.start || p.end != target.end {
+                // After this event, so a dialog for the save doesn't run inside mouse handling.
+                DispatchQueue.main.async { [weak self] in self?.onEventEdited?(target, p.start, p.end) }
+            } else {
+                endEdit()
+            }
         default: break
         }
         mouse = .idle

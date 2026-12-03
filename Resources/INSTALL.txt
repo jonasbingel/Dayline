@@ -33,7 +33,8 @@ You need a Mac with Apple silicon (M1 or newer) and macOS 14 or later.
 
    Click the calendar icon in the menu bar, or right-click the line, and choose Settings…:
    - Calendar: pick which calendars appear in the line.
-   - General: turn on Launch at Login, and try Liquid Glass.
+   - General: turn on Launch at Login, and try Liquid Glass. Turn on "Edit events by dragging" to
+     move events on the line, or drag their top or bottom edge to change their length.
    - Reminders: a coloured ring before events start or end, and a flash when they begin or finish.
 
    Drag the line to move it, also to another display, and drop it near a screen edge to dock it.

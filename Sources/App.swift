@@ -50,6 +50,7 @@ import SwiftUI
             self?.buildMenu(menu)
             return menu
         }
+        bar.view.onEventEdited = { [weak self] event, start, end in self?.edit(event, start: start, end: end) }
         calendar.onChange = { [weak self] in self?.reload() }
 
         let center = NotificationCenter.default
@@ -161,6 +162,65 @@ import SwiftUI
         if !settings.barVisible, hiddenUntil != nil { snooze(until: nil); return }
         bar.layout()
         if settings.disabledCalendars != loadedDisabled { reload() } else { refresh() }
+    }
+
+    // MARK: Editing
+
+    /// Saves a pill dropped at new times. Repeating events ask for this one or all future ones; events with attendees
+    /// warn first, because the calendar server may notify them. Cancel or an error leaves the event as it was.
+    private func edit(_ event: BarEvent, start: Date, end: Date) {
+        defer { bar.view.endEdit() }
+        let moved = BarEvent(id: event.id, title: event.title, start: start, end: end, color: event.color, editable: event.editable)
+        if demo { // no calendar: change the sample data until the next reload
+            events = events.map { $0.id == event.id ? moved : $0 }
+            refresh()
+            return
+        }
+        guard let details = calendar.details(id: event.id) else { reload(); return }
+        var future = false
+        if details.repeats || details.hasAttendees {
+            let alert = NSAlert()
+            alert.messageText = "Change “\(DayModel.truncate(event.title, 60))” to \(bar.view.timeSpan(moved))?"
+            var notes: [String] = []
+            if details.repeats { notes.append("This is a repeating event.") }
+            if details.hasAttendees {
+                notes.append(details.organizer
+                    ? "Your calendar server may notify the attendees of the change."
+                    : "You didn’t organize it, so the change may only apply to your copy, and the next sync may undo it.")
+            }
+            alert.informativeText = notes.joined(separator: " ")
+            if details.repeats {
+                alert.addButton(withTitle: "Only This Event")
+                alert.addButton(withTitle: "All Future Events")
+            } else {
+                alert.addButton(withTitle: "Save")
+            }
+            alert.addButton(withTitle: "Cancel")
+            switch Self.runModal(alert) {
+            case .alertFirstButtonReturn: break
+            case .alertSecondButtonReturn where details.repeats: future = true
+            default: return
+            }
+        }
+        do {
+            try calendar.save(id: event.id, start: start, end: end, future: future)
+            reload() // now, so the pill doesn't jump back until EKEventStoreChanged arrives
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t change “\(DayModel.truncate(event.title, 60))”"
+            alert.informativeText = error.localizedDescription
+            Self.runModal(alert)
+        }
+    }
+
+    /// Shows the alert in front and then hands focus back to the app the user was in: Dayline has no window of its
+    /// own to stay active for (the line is a non-activating panel).
+    @discardableResult private static func runModal(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        let previous = NSWorkspace.shared.frontmostApplication
+        NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+        if let previous, previous != NSRunningApplication.current { previous.activate() }
+        return response
     }
 
     // MARK: Menu
